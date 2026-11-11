@@ -3,6 +3,7 @@ use Type::{IVec2, IVec3, IVec4, Int};
 use ursus_shader_ir::IntrinsicFn::{Abs, Clamp, Cross, Dot, Floor, Fract, Length, Max, Min, Mix, Sqrt};
 use ursus_shader_ir::StageData::Fragment;
 use ursus_shader_ir::Type::{Bool, Float, UInt, UVec2, UVec3, UVec4, Vec2, Vec3, Vec4};
+use ursus_shader_ir::shader::TypedStage;
 use ursus_shader_ir::validate::{ValidationError, validate};
 use ursus_shader_ir::{Expr, IntrinsicFn, PushConstantDesc, PushConstantFieldDesc, Shader, Type};
 
@@ -198,9 +199,14 @@ macro_rules! func_accepted {
                 let tys = [$($ty),+];
                 let res_ty = $resTy;
 
-                let result = validate(&intrinsic_of(func, &tys))
+                let instrinsic_shader = intrinsic_of(func, &tys);
+                let typed_shader = validate(&instrinsic_shader)
                     .expect(&format!("{func:?} on {tys:?} should pass type check"));
-                assert_eq!(result.ty, res_ty, "{func:?} on {tys:?} should return {res_ty:?}, got: {:?}", result.ty);
+                let output = match typed_shader.stage {
+                    TypedStage::Fragment { output } => output,
+                    _ => panic!("expected fragment shader"),
+                };
+                assert_eq!(output.ty, res_ty, "{func:?} on {tys:?} should return {res_ty:?}, got: {:?}", output.ty);
             }
         )+
     };

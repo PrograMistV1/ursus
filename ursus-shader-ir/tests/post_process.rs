@@ -1,4 +1,5 @@
 use ursus_shader_ir::StageData::Fragment;
+use ursus_shader_ir::shader::TypedStage;
 use ursus_shader_ir::{
     Binding, BindingKind, BuiltinVar, Expr, PushConstantDesc, Shader, Type, clamp, pow, sampler2d, validate::validate,
     vec3, vec4,
@@ -41,6 +42,10 @@ fn build_post_process() -> Shader {
 #[test]
 fn post_process_type_checks_to_vec4() {
     let shader = build_post_process();
-    let result_ty = validate(&shader).expect("post_process.frag IR tree should type-check");
-    assert_eq!(result_ty.ty, Type::Vec4);
+    let typed_shader = validate(&shader).expect("post_process.frag IR tree should type-check");
+    let output = match typed_shader.stage {
+        TypedStage::Fragment { output } => output,
+        _ => panic!("post_process.frag should be a fragment shader"),
+    };
+    assert_eq!(output.ty, Type::Vec4);
 }

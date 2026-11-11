@@ -1,8 +1,8 @@
+use crate::PushConstantDesc;
 use crate::expr::{BinOp, BuiltinVar, IntrinsicFn};
-use crate::shader::{BindingKind, Shader};
+use crate::shader::{BindingKind, Shader, TypedShader, TypedStage};
 use crate::types::Type;
 use crate::validate::{TypedExpr, TypedExprKind};
-use crate::{PushConstantDesc, StageData};
 use rspirv::dr::{Builder, Module, Operand};
 use rspirv::spirv;
 use rspirv::spirv::GlslStd450Op;
@@ -17,14 +17,14 @@ struct LoweringContext {
     push_constant_var: Option<(PushConstantDesc, spirv::Word)>,
 }
 
-pub fn lower(shader: &Shader, typed_output: &TypedExpr) -> Module {
-    match &shader.stage {
-        StageData::Fragment { .. } => lower_fragment_shader(shader, typed_output),
-        StageData::Vertex
-        | StageData::Compute
-        | StageData::Geometry
-        | StageData::TessellationControl
-        | StageData::TessellationEvaluation => unimplemented!("lower: only fragment shaders are supported for now"),
+pub fn lower(typed_shader: &TypedShader) -> Module {
+    match &typed_shader.stage {
+        TypedStage::Fragment { output } => lower_fragment_shader(typed_shader.shader, output),
+        TypedStage::Vertex
+        | TypedStage::Compute
+        | TypedStage::Geometry
+        | TypedStage::TessellationControl
+        | TypedStage::TessellationEvaluation => unimplemented!("lower: only fragment shaders are supported for now"),
     }
 }
 

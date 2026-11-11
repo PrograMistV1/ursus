@@ -1,7 +1,9 @@
 use crate::expr::Expr;
 use crate::types::Type;
+use crate::validate::TypedExpr;
 use std::fmt::Debug;
 
+#[derive(Debug)]
 pub enum StageData {
     Fragment { output: Expr },
     Vertex,
@@ -11,8 +13,19 @@ pub enum StageData {
     TessellationEvaluation,
 }
 
+#[derive(Debug)]
+pub enum TypedStage {
+    Fragment { output: TypedExpr },
+    Vertex,
+    Compute,
+    Geometry,
+    TessellationControl,
+    TessellationEvaluation,
+}
+
 /// A complete shader: resources shared by all stages (bindings and the push
 /// constant block) plus the stage-specific data in [`StageData`].
+#[derive(Debug)]
 pub struct Shader {
     pub bindings: Vec<(&'static str, Binding)>,
     pub push_constant: Option<PushConstantDesc>,
@@ -27,6 +40,12 @@ impl Shader {
             .map(|(_, b)| b)
             .unwrap_or_else(|| panic!("Shader::binding: no binding named '{name}'"))
     }
+}
+
+#[derive(Debug)]
+pub struct TypedShader<'a> {
+    pub shader: &'a Shader,
+    pub stage: TypedStage,
 }
 
 /// A single resource binding, e.g.

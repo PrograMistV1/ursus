@@ -1,4 +1,4 @@
-use ursus_shader_ir::shader::Shader;
+use ursus_shader_ir::shader::{Shader, TypedStage};
 use ursus_shader_ir::{
     BinOp, BuiltinVar, Expr, IntrinsicFn, StageData, Type, dot, sampler2d, validate::ValidationError,
     validate::validate, vec2, vec3, vec4,
@@ -81,7 +81,11 @@ fn vec_construct_splat_form_is_accepted() {
 
     let shader = shader_with_output(splat);
     let result = validate(&shader).expect("vec3(scalar) splat form should type-check");
-    assert_eq!(result.ty, Type::Vec3);
+    let output = match result.stage {
+        TypedStage::Fragment { output } => output,
+        _ => panic!("expected fragment shader"),
+    };
+    assert_eq!(output.ty, Type::Vec3);
 }
 
 #[test]

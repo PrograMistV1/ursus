@@ -47,8 +47,8 @@ fn build_post_process() -> Shader {
 #[test]
 fn post_process_lowers_to_nonempty_spirv_module() {
     let shader = build_post_process();
-    let typed = validate(&shader).expect("post_process.frag IR tree should type-check");
-    let module = lower(&shader, &typed);
+    let typed_shader = validate(&shader).expect("post_process.frag IR tree should type-check");
+    let module = lower(&typed_shader);
     let words = module.assemble();
 
     // A real module must contain at least the 5-word header plus some instructions.
@@ -72,8 +72,8 @@ fn constant_white_fragment_shader_passes_spirv_val() {
     }
 
     let shader = build_post_process();
-    let typed = validate(&shader).expect("post_process.frag IR tree should type-check");
-    let module = lower(&shader, &typed);
+    let typed_shader = validate(&shader).expect("post_process.frag IR tree should type-check");
+    let module = lower(&typed_shader);
     let words = module.assemble();
     let bytes: Vec<u8> = words.iter().flat_map(|w| w.to_le_bytes()).collect();
 
@@ -97,8 +97,8 @@ fn constant_white_fragment_shader_passes_spirv_val() {
 #[test]
 fn constant_white_fragment_shader_disassembly_looks_right() {
     let shader = build_post_process();
-    let typed = validate(&shader).expect("post_process.frag IR tree should type-check");
-    let module = lower(&shader, &typed);
+    let typed_shader = validate(&shader).expect("post_process.frag IR tree should type-check");
+    let module = lower(&typed_shader);
     let text = module.disassemble();
 
     println!("{text}");

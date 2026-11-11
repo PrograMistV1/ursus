@@ -1,5 +1,5 @@
 use crate::expr::{BinOp, BuiltinVar, Expr, IntrinsicFn};
-use crate::shader::{Shader, StageData};
+use crate::shader::{Shader, StageData, TypedShader, TypedStage};
 use crate::types::Type;
 use std::error::Error;
 use std::fmt::Display;
@@ -7,30 +7,48 @@ use std::fmt::Display;
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ValidationError {
     /// A `BindingRef` referenced a name not present in `FragmentShader::bindings`.
-    UnknownBinding { name: &'static str },
+    UnknownBinding {
+        name: &'static str,
+    },
 
     /// A swizzle pattern referenced a component that doesn't exist on the
     /// base type (e.g. `.z` on a `Vec2`), or was empty, or exceeded 4
     /// components, or mixed component sets (e.g. `.xr`).
-    InvalidSwizzle { base_ty: Type, pattern: &'static str },
+    InvalidSwizzle {
+        base_ty: Type,
+        pattern: &'static str,
+    },
 
     /// `Binary` operands' types are not compatible: both sides must be the
     /// same type, or one side a vector and the other its scalar component
     /// type (component-wise scalar broadcast, as in GLSL).
-    BinaryTypeMismatch { op: BinOp, lhs_ty: Type, rhs_ty: Type },
+    BinaryTypeMismatch {
+        op: BinOp,
+        lhs_ty: Type,
+        rhs_ty: Type,
+    },
 
     /// `Sample2D`'s `texture` operand did not resolve to a sampler-kind
     /// binding, or `uv` was not a `Vec2`.
-    InvalidSample2D { texture_ty: Type, uv_ty: Type },
+    InvalidSample2D {
+        texture_ty: Type,
+        uv_ty: Type,
+    },
 
     /// `VecConstruct`'s components did not sum to `ty`'s component count,
     /// under GLSL construction rules (N scalars, a single scalar splat, or
     /// a mix of vectors/scalars summing exactly).
-    VecConstructArity { ty: Type, provided_components: u32 },
+    VecConstructArity {
+        ty: Type,
+        provided_components: u32,
+    },
 
     /// `VecConstruct` was given a component whose type isn't a scalar or
     /// vector of scalars (e.g. a sampler).
-    VecConstructInvalidComponent { ty: Type, component_ty: Type },
+    VecConstructInvalidComponent {
+        ty: Type,
+        component_ty: Type,
+    },
 
     /// `Intrinsic` was called with the wrong number of arguments for `func`.
     IntrinsicArity {
@@ -50,16 +68,25 @@ pub enum ValidationError {
 
     /// The shader declared a push constant field reference (`Expr::PushConstantField`)
     /// whose offset doesn't match any field in `FragmentShader::push_constant`.
-    UnknownPushConstantField { offset: u32 },
+    UnknownPushConstantField {
+        offset: u32,
+    },
 
     /// `Expr::PushConstantField` was used but the shader has no push
     /// constant block declared at all.
     NoPushConstantBlock,
+
+    Unimplemented {
+        feature: &'static str,
+    },
 }
 
 impl Display for ValidationError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        write!(f, "{self:?}")
+        match self {
+            ValidationError::Unimplemented { feature } => write!(f, "{feature} is not implemented yet"),
+            _ => write!(f, "{self:?}"),
+        }
     }
 }
 impl Error for ValidationError {}
@@ -105,14 +132,21 @@ pub enum TypedExprKind {
 
 /// Type-checks `shader.output` and, on success, returns the fully
 /// type-annotated tree ready for `lower::lower`.
-pub fn validate(shader: &Shader) -> Result<TypedExpr, ValidationError> {
+pub fn validate(shader: &Shader) -> Result<TypedShader<'_>, ValidationError> {
     match &shader.stage {
-        StageData::Fragment { output } => infer(shader, output),
-        StageData::Vertex
-        | StageData::Compute
-        | StageData::Geometry
-        | StageData::TessellationControl
-        | StageData::TessellationEvaluation => unimplemented!("validate: only fragment shaders are supported for now"),
+        StageData::Fragment { output } => {
+            let typed_output = infer(shader, output)?;
+            Ok(TypedShader { shader, stage: TypedStage::Fragment { output: typed_output } })
+        }
+        StageData::Vertex => Err(ValidationError::Unimplemented { feature: "StageData::Vertex" }),
+        StageData::Compute => Err(ValidationError::Unimplemented { feature: "StageData::Compute" }),
+        StageData::Geometry => Err(ValidationError::Unimplemented { feature: "StageData::Geometry" }),
+        StageData::TessellationControl => {
+            Err(ValidationError::Unimplemented { feature: "StageData::TessellationControl" })
+        }
+        StageData::TessellationEvaluation => {
+            Err(ValidationError::Unimplemented { feature: "StageData::TessellationEvaluation" })
+        }
     }
 }
 

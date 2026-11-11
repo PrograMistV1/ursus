@@ -5,6 +5,6 @@ use rspirv::binary::Assemble;
 
 pub fn compile(shader: &Shader) -> Result<Vec<u8>, ValidationError> {
     let typed = validate(shader)?;
-    let words = lower(shader, &typed).assemble();
+    let words = lower(&typed).assemble();
     Ok(words.iter().flat_map(|w| w.to_le_bytes()).collect())
 }
