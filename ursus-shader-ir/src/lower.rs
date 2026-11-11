@@ -24,7 +24,7 @@ pub fn lower(typed_shader: &TypedShader) -> Module {
         | TypedStage::Compute
         | TypedStage::Geometry
         | TypedStage::TessellationControl
-        | TypedStage::TessellationEvaluation => unimplemented!("lower: only fragment shaders are supported for now"),
+        | TypedStage::TessellationEvaluation => unimplemented!("lower: validate must reject non-implemented stages"),
     }
 }
 
