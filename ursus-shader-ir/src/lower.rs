@@ -20,8 +20,8 @@ struct LoweringContext {
 pub fn lower(typed_shader: &TypedShader) -> Module {
     match &typed_shader.stage {
         TypedStage::Fragment { output } => lower_fragment_shader(typed_shader.shader, output),
-        TypedStage::Vertex
-        | TypedStage::Compute
+        TypedStage::Vertex { position } => lower_vertex_shader(typed_shader.shader, position),
+        TypedStage::Compute
         | TypedStage::Geometry
         | TypedStage::TessellationControl
         | TypedStage::TessellationEvaluation => unimplemented!("lower: validate must reject non-implemented stages"),
@@ -60,6 +60,39 @@ fn lower_fragment_shader(fragment: &Shader, typed_output: &TypedExpr) -> Module 
     ctx.builder.execution_mode(main_fn, spirv::ExecutionMode::OriginUpperLeft, vec![]);
 
     let _ = ctx.glsl_ext;
+
+    ctx.builder.module()
+}
+
+fn lower_vertex_shader(vertex: &Shader, typed_position: &TypedExpr) -> Module {
+    let mut ctx = LoweringContext::new();
+    ctx.declare_builtin(typed_position);
+    ctx.declare_bindings(vertex);
+    ctx.declare_push_constant(vertex);
+
+    let position_ty = ctx.spirv_type(typed_position.ty);
+    let position_ptr_ty = ctx.builder.type_pointer(None, spirv::StorageClass::Output, position_ty);
+    let position = ctx.builder.variable(position_ptr_ty, None, spirv::StorageClass::Output, None);
+    ctx.builder.decorate(position, spirv::Decoration::BuiltIn, vec![Operand::BuiltIn(spirv::BuiltIn::Position)]);
+
+    let type_void = ctx.builder.type_void();
+    let type_fn_void = ctx.builder.type_function(type_void, vec![]);
+
+    let main_fn = ctx
+        .builder
+        .begin_function(type_void, None, spirv::FunctionControl::NONE, type_fn_void)
+        .expect("begin_function should not fail for a well-formed void() signature");
+    ctx.builder.begin_block(None).expect("begin_block should not fail immediately after begin_function");
+
+    let result = ctx.lower_expr(typed_position);
+    ctx.builder.store(position, result, None, vec![]).expect("store should not fail: types are pre-validated");
+
+    ctx.builder.ret().expect("ret should not fail at the end of a void function's only block");
+    ctx.builder.end_function().expect("end_function should not fail immediately after ret");
+
+    let mut interface = vec![position];
+    interface.extend(ctx.builtin.values().copied());
+    ctx.builder.entry_point(spirv::ExecutionModel::Vertex, main_fn, "main", interface);
 
     ctx.builder.module()
 }

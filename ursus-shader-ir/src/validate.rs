@@ -43,8 +43,9 @@ pub enum ValidationError {
         provided_components: u32,
     },
 
-    /// `VecConstruct` was given a component whose type isn't a scalar or
-    /// vector of scalars (e.g. a sampler).
+    /// A `VecConstruct` component's type doesn't fit `ty`: not a scalar or vector
+    /// of scalars, or a different scalar type.
+    /// Implicit conversion between scalar types is not supported yet.
     VecConstructInvalidComponent {
         ty: Type,
         component_ty: Type,
@@ -66,6 +67,13 @@ pub enum ValidationError {
         ty: Type,
     },
 
+    /// A stage output has a type the stage doesn't accept, e.g. a vertex
+    /// `position` that isn't `Vec4`.
+    OutputTypeMismatch {
+        expected: Type,
+        got: Type,
+    },
+
     /// The shader declared a push constant field reference (`Expr::PushConstantField`)
     /// whose offset doesn't match any field in `FragmentShader::push_constant`.
     UnknownPushConstantField {
@@ -85,6 +93,22 @@ impl Display for ValidationError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
             ValidationError::Unimplemented { feature } => write!(f, "{feature} is not implemented yet"),
+            ValidationError::VecConstructInvalidComponent { ty, component_ty } => {
+                if component_ty.is_opaque() {
+                    write!(
+                        f,
+                        "vec{n} constructor component has type {component_ty:?}, which is not a scalar or vector of scalars",
+                        n = ty.component_count()
+                    )
+                } else {
+                    write!(
+                        f,
+                        "vec{n} constructor component has type {component_ty:?}, but a vec{n} needs {scalar:?} components (implicit conversion is not supported yet)",
+                        n = ty.component_count(),
+                        scalar = ty.scalar()
+                    )
+                }
+            }
             _ => write!(f, "{self:?}"),
         }
     }
@@ -138,7 +162,13 @@ pub fn validate(shader: &Shader) -> Result<TypedShader<'_>, ValidationError> {
             let typed_output = infer(shader, output)?;
             Ok(TypedShader { shader, stage: TypedStage::Fragment { output: typed_output } })
         }
-        StageData::Vertex => Err(ValidationError::Unimplemented { feature: "StageData::Vertex" }),
+        StageData::Vertex { position } => {
+            let typed_position = infer(shader, position)?;
+            if typed_position.ty != Type::Vec4 {
+                return Err(ValidationError::OutputTypeMismatch { expected: Type::Vec4, got: typed_position.ty });
+            }
+            Ok(TypedShader { shader, stage: TypedStage::Vertex { position: typed_position } })
+        }
         StageData::Compute => Err(ValidationError::Unimplemented { feature: "StageData::Compute" }),
         StageData::Geometry => Err(ValidationError::Unimplemented { feature: "StageData::Geometry" }),
         StageData::TessellationControl => {
@@ -228,6 +258,13 @@ fn infer(shader: &Shader, expr: &Expr) -> Result<TypedExpr, ValidationError> {
             let is_splat = components_typed.len() == 1 && total == 1 && target > 1;
             if total != target && !is_splat {
                 return Err(ValidationError::VecConstructArity { ty: *ty, provided_components: total });
+            }
+
+            if !components_typed.iter().all(|c| c.ty.scalar() == ty.scalar()) {
+                return Err(ValidationError::VecConstructInvalidComponent {
+                    ty: *ty,
+                    component_ty: components_typed[0].ty,
+                });
             }
 
             Ok(TypedExpr { ty: *ty, kind: TypedExprKind::VecConstruct { components: components_typed } })

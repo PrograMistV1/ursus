@@ -6,7 +6,7 @@ use std::fmt::Debug;
 #[derive(Debug)]
 pub enum StageData {
     Fragment { output: Expr },
-    Vertex,
+    Vertex { position: Expr },
     Compute,
     Geometry,
     TessellationControl,
@@ -16,7 +16,7 @@ pub enum StageData {
 #[derive(Debug)]
 pub enum TypedStage {
     Fragment { output: TypedExpr },
-    Vertex,
+    Vertex { position: TypedExpr },
     Compute,
     Geometry,
     TessellationControl,

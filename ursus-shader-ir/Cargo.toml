@@ -5,3 +5,6 @@ edition = "2024"
 
 [dependencies]
 rspirv = "0.13.0"
+
+[dev-dependencies]
+tempfile = "3"

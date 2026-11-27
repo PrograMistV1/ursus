@@ -1,0 +1,154 @@
+use rspirv::binary::{Assemble, Disassemble};
+use std::io::Write;
+use std::process::Command;
+use tempfile::Builder;
+use ursus_shader_ir::lower::lower;
+use ursus_shader_ir::shader::TypedStage::Vertex;
+use ursus_shader_ir::shader::{Shader, StageData};
+use ursus_shader_ir::validate::{ValidationError, validate};
+use ursus_shader_ir::{BuiltinVar, Expr, PushConstantDesc, Type, vec3, vec4};
+
+/// Creates a vertex shader with the specified position expression and no bindings or push constants.
+fn vertex_shader(position: Expr) -> Shader {
+    Shader { bindings: vec![], push_constant: None, stage: StageData::Vertex { position } }
+}
+
+fn lower_vertex(shader: &Shader) -> rspirv::dr::Module {
+    let typed_shader =
+        validate(shader).unwrap_or_else(|err| panic!("vertex shader should type-check, got validation error: {err}"));
+    lower(&typed_shader)
+}
+
+fn assert_spirv_val_passes(module: &rspirv::dr::Module) {
+    let Ok(spirv_val_check) = Command::new("spirv-val").arg("--version").output() else {
+        eprintln!("spirv-val not found on PATH, skipping validation test");
+        return;
+    };
+    if !spirv_val_check.status.success() {
+        eprintln!("spirv-val --version failed, skipping validation test");
+        return;
+    }
+
+    let words = module.assemble();
+    let bytes: Vec<u8> = words.iter().flat_map(|w| w.to_le_bytes()).collect();
+
+    let mut file = Builder::new().suffix(".spv").tempfile().expect("failed to create temp file");
+    let path = file.path().to_path_buf();
+    file.write_all(&bytes).expect("failed to write .spv bytes");
+
+    let output = Command::new("spirv-val").arg(&path).output().expect("failed to run spirv-val");
+
+    assert!(
+        output.status.success(),
+        "spirv-val rejected the generated module:\nstdout: {}\nstderr: {}",
+        String::from_utf8_lossy(&output.stdout),
+        String::from_utf8_lossy(&output.stderr)
+    );
+}
+
+// ---------- validate ----------
+
+#[test]
+fn vertex_position_vec4_is_accepted() {
+    let shader = vertex_shader(vec4!(Expr::Constant(1.0)));
+    let typed_shader = validate(&shader).expect("vertex shader with Vec4 position should type-check");
+
+    let position = match typed_shader.stage {
+        Vertex { position } => position,
+        _ => panic!("expected vertex shader, got {:?}", typed_shader.stage),
+    };
+    assert_eq!(position.ty, Type::Vec4, "vertex position must be Vec4");
+}
+
+#[test]
+fn vertex_position_vec3_is_rejected() {
+    let shader = vertex_shader(vec3!(Expr::Constant(1.0)));
+    let err = validate(&shader).expect_err("vertex shader with Vec3 position should fail type-check");
+    assert!(matches!(err, ValidationError::OutputTypeMismatch { expected: Type::Vec4, got: Type::Vec3 }));
+}
+
+#[test]
+fn vertex_position_float_is_rejected() {
+    let shader = vertex_shader(Expr::Constant(1.0));
+    let err = validate(&shader).expect_err("vertex shader with Float position should fail type-check");
+    assert!(matches!(err, ValidationError::OutputTypeMismatch { expected: Type::Vec4, got: Type::Float }));
+}
+
+#[test]
+fn vertex_position_inner_error_is_propagated() {
+    let shader = vertex_shader(Expr::BindingRef("does_not_exist"));
+    let err = validate(&shader).expect_err("vertex shader with unknown BindingRef should fail type-check");
+    assert!(matches!(err, ValidationError::UnknownBinding { .. }));
+}
+
+#[test]
+fn vertex_shader_with_push_constant_is_accepted() {
+    let push_constant = PushConstantDesc::new(&[("some_field", Type::Float)]);
+    let field_expr = push_constant.field("some_field");
+    let shader = Shader {
+        bindings: vec![],
+        push_constant: Some(push_constant),
+        stage: StageData::Vertex { position: vec4!(field_expr) },
+    };
+    let typed_shader = validate(&shader).expect("vertex shader with push constant position should type-check");
+
+    let position = match typed_shader.stage {
+        Vertex { position } => position,
+        _ => panic!("expected vertex shader, got {:?}", typed_shader.stage),
+    };
+    assert_eq!(position.ty, Type::Vec4, "vertex position must be Vec4");
+}
+
+// ---------- lower ----------
+
+#[test]
+fn constant_vertex_shader_passes_spirv_val() {
+    let shader = vertex_shader(vec4!(Expr::Constant(1.0)));
+    assert_spirv_val_passes(&lower_vertex(&shader));
+}
+
+#[test]
+fn vertex_disassembly_has_vertex_model_and_position_builtin() {
+    let shader = vertex_shader(vec4!(Expr::Constant(1.0)));
+    let module = lower_vertex(&shader);
+    let text = module.disassemble();
+
+    assert!(text.contains("OpEntryPoint Vertex"), "missing Vertex entry point:\n{text}");
+    assert!(text.contains("OpTypeFloat 32"), "missing float type:\n{text}");
+    assert!(text.contains("OpTypeVector"), "missing vec4 type:\n{text}");
+    assert!(text.contains("BuiltIn Position"), "missing Position decoration:\n{text}");
+    assert!(text.contains("OpCompositeConstruct"), "missing vec4 construction:\n{text}");
+    assert!(text.contains("OpStore"), "missing store to output variable:\n{text}");
+    assert!(text.contains("OpFunctionEnd"), "missing function end:\n{text}");
+    assert!(!text.contains("OpExecutionMode"), "unexpected execution mode in vertex shader:\n{text}");
+}
+
+#[test]
+fn vertex_disassembly_has_no_origin_upper_left() {
+    let shader = vertex_shader(vec4!(Expr::Constant(1.0)));
+    let module = lower_vertex(&shader);
+    let text = module.disassemble();
+
+    assert!(!text.contains("OriginUpperLeft"), "unexpected OriginUpperLeft execution mode in vertex shader:\n{text}");
+}
+
+// TODO(vertex-builtins): VertexIndex is Int and can't be read into a Vec4 yet.
+// Re-enable once Int->Float conversion exists.
+#[ignore = "needs Int->Float conversion"]
+#[test]
+fn vertex_reading_vertex_index_passes_spirv_val() {
+    let shader = vertex_shader(vec4!(Expr::Builtin(BuiltinVar::VertexIndex)));
+    assert_spirv_val_passes(&lower_vertex(&shader));
+}
+
+#[test]
+fn vertex_with_push_constant_passes_spirv_val() {
+    let push_constant = PushConstantDesc::new(&[("some_field", Type::Float)]);
+    let field_expr = push_constant.field("some_field");
+    let shader = Shader {
+        bindings: vec![],
+        push_constant: Some(push_constant),
+        stage: StageData::Vertex { position: vec4!(field_expr) },
+    };
+    assert_spirv_val_passes(&lower_vertex(&shader));
+}
