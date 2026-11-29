@@ -13,6 +13,8 @@ struct LoweringContext {
     type_cache: HashMap<Type, spirv::Word>,
     glsl_ext: spirv::Word,
     builtin: HashMap<BuiltinVar, spirv::Word>,
+    inputs: HashMap<&'static str, spirv::Word>,
+    outputs: HashMap<&'static str, spirv::Word>,
     bindings: HashMap<&'static str, spirv::Word>,
     push_constant_var: Option<(PushConstantDesc, spirv::Word)>,
 }
@@ -111,6 +113,8 @@ impl LoweringContext {
             glsl_ext,
             builtin: HashMap::new(),
             bindings: HashMap::new(),
+            inputs: HashMap::new(),
+            outputs: HashMap::new(),
             push_constant_var: None,
         }
     }
@@ -252,6 +256,15 @@ impl LoweringContext {
                 self.builder
                     .load(sampled_image_ty, None, var, None, vec![])
                     .expect("load should not fail: binding variable/type were declared together")
+            }
+
+            TypedExprKind::InputRef(name) => {
+                let var =
+                    *self.inputs.get(name).unwrap_or_else(|| panic!("lower_expr: InputRef({name:?}) not declared"));
+                let input_ty = self.spirv_type(node.ty);
+                self.builder
+                    .load(input_ty, None, var, None, vec![])
+                    .expect("load should not fail: input variable/type were declared together")
             }
 
             TypedExprKind::PushConstantField { offset } => self.lower_push_constant_field(*offset, node.ty),

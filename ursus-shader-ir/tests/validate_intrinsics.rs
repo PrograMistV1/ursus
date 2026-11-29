@@ -25,6 +25,8 @@ fn intrinsic_of(func: IntrinsicFn, tys: &[Type]) -> Shader {
 
     Shader {
         bindings: vec![],
+        inputs: vec![],
+        outputs: vec![],
         push_constant: Some(PushConstantDesc { fields }),
         stage: Fragment { output: Expr::Intrinsic { func, args } },
     }

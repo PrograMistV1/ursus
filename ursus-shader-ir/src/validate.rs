@@ -6,8 +6,13 @@ use std::fmt::Display;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ValidationError {
-    /// A `BindingRef` referenced a name not present in `FragmentShader::bindings`.
+    /// A `BindingRef` referenced a name not present in `Shader::bindings`.
     UnknownBinding {
+        name: &'static str,
+    },
+
+    /// A `InputRef` referenced a name not present in `Shader::inputs`.
+    UnknownInput {
         name: &'static str,
     },
 
@@ -129,6 +134,7 @@ pub enum TypedExprKind {
     Constant(f32),
     Builtin(BuiltinVar),
     BindingRef(&'static str),
+    InputRef(&'static str),
     PushConstantField {
         offset: u32,
     },
@@ -194,6 +200,11 @@ fn infer(shader: &Shader, expr: &Expr) -> Result<TypedExpr, ValidationError> {
                 .map(|(_, b)| b)
                 .ok_or(ValidationError::UnknownBinding { name })?;
             Ok(TypedExpr { ty: binding_type(binding.kind), kind: TypedExprKind::BindingRef(name) })
+        }
+
+        Expr::InputRef(name) => {
+            let input = shader.inputs.iter().find(|v| v.name == *name).ok_or(ValidationError::UnknownInput { name })?;
+            Ok(TypedExpr { ty: input.ty, kind: TypedExprKind::InputRef(name) })
         }
 
         Expr::PushConstantField { offset, ty } => {

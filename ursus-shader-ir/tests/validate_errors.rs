@@ -5,7 +5,13 @@ use ursus_shader_ir::{
 };
 
 fn shader_with_output(output: Expr) -> Shader {
-    Shader { bindings: vec![], push_constant: None, stage: StageData::Fragment { output } }
+    Shader {
+        bindings: vec![],
+        inputs: vec![],
+        outputs: vec![],
+        push_constant: None,
+        stage: StageData::Fragment { output },
+    }
 }
 
 #[test]

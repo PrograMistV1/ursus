@@ -28,6 +28,8 @@ pub enum TypedStage {
 #[derive(Debug)]
 pub struct Shader {
     pub bindings: Vec<(&'static str, Binding)>,
+    pub inputs: Vec<InterfaceVar>,
+    pub outputs: Vec<InterfaceVar>,
     pub push_constant: Option<PushConstantDesc>,
     pub stage: StageData,
 }
@@ -39,6 +41,17 @@ impl Shader {
             .find(|(n, _)| *n == name)
             .map(|(_, b)| b)
             .unwrap_or_else(|| panic!("Shader::binding: no binding named '{name}'"))
+    }
+
+    pub fn input(&self, name: &str) -> &InterfaceVar {
+        self.inputs.iter().find(|v| v.name == name).unwrap_or_else(|| panic!("Shader::input: no input named '{name}'"))
+    }
+
+    pub fn output(&self, name: &str) -> &InterfaceVar {
+        self.outputs
+            .iter()
+            .find(|v| v.name == name)
+            .unwrap_or_else(|| panic!("Shader::output: no output named '{name}'"))
     }
 }
 
@@ -55,6 +68,14 @@ pub struct Binding {
     pub set: u32,
     pub binding: u32,
     pub kind: BindingKind,
+}
+
+/// A single interface variable, e.g. `layout (location = 0) in vec4 position`.
+#[derive(Debug, Clone, Copy)]
+pub struct InterfaceVar {
+    pub name: &'static str,
+    pub ty: Type,
+    pub location: u32,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

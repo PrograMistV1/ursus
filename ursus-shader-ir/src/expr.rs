@@ -61,10 +61,14 @@ pub enum Expr {
 
     Builtin(BuiltinVar),
 
-    /// Reference to a declared resource binding by name (see
-    /// `FragmentShader::bindings`). Resolved to the binding's SPIR-V
-    /// variable at lowering time.
+    /// Reference to a declared resource binding by name (see `Shader::bindings`).
+    /// Resolved to the binding's SPIR-V variable at lowering time.
     BindingRef(&'static str),
+
+    /// Reference to a declared input by name (see `Shader::inputs`). In a vertex
+    /// shader this is a vertex attribute; in a fragment shader, a varying from the
+    /// previous stage. Resolved to the input's SPIR-V variable at lowering time.
+    InputRef(&'static str),
 
     /// A field of the shader's push constant block, identified by byte
     /// offset.

@@ -10,7 +10,13 @@ use ursus_shader_ir::{BuiltinVar, Expr, PushConstantDesc, Type, vec3, vec4};
 
 /// Creates a vertex shader with the specified position expression and no bindings or push constants.
 fn vertex_shader(position: Expr) -> Shader {
-    Shader { bindings: vec![], push_constant: None, stage: StageData::Vertex { position } }
+    Shader {
+        bindings: vec![],
+        inputs: vec![],
+        outputs: vec![],
+        push_constant: None,
+        stage: StageData::Vertex { position },
+    }
 }
 
 fn lower_vertex(shader: &Shader) -> rspirv::dr::Module {
@@ -87,6 +93,8 @@ fn vertex_shader_with_push_constant_is_accepted() {
     let field_expr = push_constant.field("some_field");
     let shader = Shader {
         bindings: vec![],
+        inputs: vec![],
+        outputs: vec![],
         push_constant: Some(push_constant),
         stage: StageData::Vertex { position: vec4!(field_expr) },
     };
@@ -147,6 +155,8 @@ fn vertex_with_push_constant_passes_spirv_val() {
     let field_expr = push_constant.field("some_field");
     let shader = Shader {
         bindings: vec![],
+        inputs: vec![],
+        outputs: vec![],
         push_constant: Some(push_constant),
         stage: StageData::Vertex { position: vec4!(field_expr) },
     };

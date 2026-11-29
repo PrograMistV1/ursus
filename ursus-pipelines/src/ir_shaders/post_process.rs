@@ -34,7 +34,13 @@ fn fragment() -> Shader {
 
     let output = vec4!(gamma_corrected, Expr::Constant(1.0));
 
-    Shader { bindings: vec![hdr_input_binding], push_constant: Some(push_constant), stage: Fragment { output } }
+    Shader {
+        bindings: vec![hdr_input_binding],
+        inputs: vec![],
+        outputs: vec![],
+        push_constant: Some(push_constant),
+        stage: Fragment { output },
+    }
 }
 
 pub fn compile() -> anyhow::Result<Vec<u8>> {
