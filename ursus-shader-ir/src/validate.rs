@@ -100,7 +100,7 @@ pub enum ValidationError {
     },
 
     /// `Shader::inputs` contains two variables with the same location.
-    DuplicateLocation {
+    DuplicateInterfaceLocation {
         location: u32,
     },
 
@@ -489,7 +489,7 @@ fn validate_interface(interface_var: &[InterfaceVar]) -> Result<(), ValidationEr
             return Err(ValidationError::DuplicateInterfaceName { name: var.name });
         }
         if !locations.insert(var.location) {
-            return Err(ValidationError::DuplicateLocation { location: var.location });
+            return Err(ValidationError::DuplicateInterfaceLocation { location: var.location });
         }
     }
 

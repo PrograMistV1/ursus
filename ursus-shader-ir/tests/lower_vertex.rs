@@ -4,11 +4,11 @@ use std::process::Command;
 use tempfile::Builder;
 use ursus_shader_ir::lower::lower;
 use ursus_shader_ir::shader::TypedStage::Vertex;
-use ursus_shader_ir::shader::{Shader, StageData};
+use ursus_shader_ir::shader::{InterfaceVar, Shader, StageData};
 use ursus_shader_ir::validate::{ValidationError, validate};
 use ursus_shader_ir::{BuiltinVar, Expr, PushConstantDesc, Type, vec3, vec4};
 
-/// Creates a vertex shader with the specified position expression and no bindings or push constants.
+/// Creates a vertex shader with the specified position expression. All other fields start empty and can be set after creation.
 fn vertex_shader(position: Expr) -> Shader {
     Shader {
         bindings: vec![],
@@ -91,13 +91,9 @@ fn vertex_position_inner_error_is_propagated() {
 fn vertex_shader_with_push_constant_is_accepted() {
     let push_constant = PushConstantDesc::new(&[("some_field", Type::Float)]);
     let field_expr = push_constant.field("some_field");
-    let shader = Shader {
-        bindings: vec![],
-        inputs: vec![],
-        outputs: vec![],
-        push_constant: Some(push_constant),
-        stage: StageData::Vertex { position: vec4!(field_expr) },
-    };
+    let mut shader = vertex_shader(vec4!(field_expr));
+    shader.push_constant = Some(push_constant);
+
     let typed_shader = validate(&shader).expect("vertex shader with push constant position should type-check");
 
     let position = match typed_shader.stage {
@@ -105,6 +101,104 @@ fn vertex_shader_with_push_constant_is_accepted() {
         _ => panic!("expected vertex shader, got {:?}", typed_shader.stage),
     };
     assert_eq!(position.ty, Type::Vec4, "vertex position must be Vec4");
+}
+
+#[test]
+fn vertex_shader_with_duplicate_input_names_is_rejected() {
+    let mut shader = vertex_shader(vec4!(Expr::Constant(1.0)));
+    shader.inputs = vec![
+        InterfaceVar { name: "position", ty: Type::Vec3, location: 0 },
+        InterfaceVar { name: "position", ty: Type::Vec3, location: 1 },
+    ];
+    let err = validate(&shader).expect_err("vertex shader with duplicate input names should fail type-check");
+    assert!(matches!(err, ValidationError::DuplicateInterfaceName { name: "position" }), "got {err:?}");
+}
+
+#[test]
+fn vertex_shader_with_duplicate_output_names_is_rejected() {
+    let mut shader = vertex_shader(vec4!(Expr::Constant(1.0)));
+    shader.outputs = vec![
+        InterfaceVar { name: "position", ty: Type::Vec3, location: 0 },
+        InterfaceVar { name: "position", ty: Type::Vec3, location: 1 },
+    ];
+    let err = validate(&shader).expect_err("vertex shader with duplicate output names should fail type-check");
+    assert!(matches!(err, ValidationError::DuplicateInterfaceName { name: "position" }), "got {err:?}");
+}
+
+#[test]
+fn vertex_shader_with_duplicate_input_locations_is_rejected() {
+    let mut shader = vertex_shader(vec4!(Expr::Constant(1.0)));
+    shader.inputs = vec![
+        InterfaceVar { name: "position", ty: Type::Vec3, location: 0 },
+        InterfaceVar { name: "color", ty: Type::Vec3, location: 0 },
+    ];
+    let err = validate(&shader).expect_err("vertex shader with duplicate locations should fail type-check");
+    assert!(matches!(err, ValidationError::DuplicateInterfaceLocation { location: 0 }), "got {err:?}");
+}
+
+#[test]
+fn vertex_shader_with_duplicate_output_locations_is_rejected() {
+    let mut shader = vertex_shader(vec4!(Expr::Constant(1.0)));
+    shader.outputs = vec![
+        InterfaceVar { name: "position", ty: Type::Vec3, location: 0 },
+        InterfaceVar { name: "color", ty: Type::Vec3, location: 0 },
+    ];
+    let err = validate(&shader).expect_err("vertex shader with duplicate locations should fail type-check");
+    assert!(matches!(err, ValidationError::DuplicateInterfaceLocation { location: 0 }), "got {err:?}");
+}
+
+#[test]
+fn vertex_shader_with_sampler_input_type_is_rejected() {
+    let mut shader = vertex_shader(vec4!(Expr::Constant(1.0)));
+    shader.inputs = vec![InterfaceVar { name: "position", ty: Type::Sampler2D, location: 0 }];
+    let err = validate(&shader).expect_err("vertex shader with invalid input type should fail type-check");
+    assert!(matches!(err, ValidationError::InvalidInterfaceType { .. }), "got {err:?}");
+}
+
+#[test]
+fn vertex_shader_with_sampler_output_type_is_rejected() {
+    let mut shader = vertex_shader(vec4!(Expr::Constant(1.0)));
+    shader.outputs = vec![InterfaceVar { name: "position", ty: Type::Sampler2D, location: 0 }];
+    let err = validate(&shader).expect_err("vertex shader with invalid output type should fail type-check");
+    assert!(matches!(err, ValidationError::InvalidInterfaceType { .. }), "got {err:?}");
+}
+
+#[test]
+fn vertex_shader_with_bool_input_type_is_rejected() {
+    let mut shader = vertex_shader(vec4!(Expr::Constant(1.0)));
+    shader.inputs = vec![InterfaceVar { name: "position", ty: Type::Bool, location: 0 }];
+    let err = validate(&shader).expect_err("vertex shader with invalid input type should fail type-check");
+    assert!(matches!(err, ValidationError::InvalidInterfaceType { .. }), "got {err:?}");
+}
+
+#[test]
+fn vertex_shader_with_bool_output_type_is_rejected() {
+    let mut shader = vertex_shader(vec4!(Expr::Constant(1.0)));
+    shader.outputs = vec![InterfaceVar { name: "position", ty: Type::Bool, location: 0 }];
+    let err = validate(&shader).expect_err("vertex shader with invalid output type should fail type-check");
+    assert!(matches!(err, ValidationError::InvalidInterfaceType { .. }), "got {err:?}");
+}
+
+#[test]
+fn vertex_input_and_output_with_same_name_and_location_are_accepted() {
+    let mut shader = vertex_shader(vec4!(Expr::Constant(1.0)));
+    shader.inputs = vec![InterfaceVar { name: "position", ty: Type::Vec3, location: 0 }];
+    shader.outputs = vec![InterfaceVar { name: "position", ty: Type::Vec3, location: 0 }];
+    validate(&shader).expect("vertex shader with input and output sharing name/location should type-check");
+}
+
+#[test]
+fn vertex_shader_with_valid_interface_is_accepted() {
+    let mut shader = vertex_shader(vec4!(Expr::Constant(1.0)));
+    shader.inputs = vec![
+        InterfaceVar { name: "position", ty: Type::Vec3, location: 0 },
+        InterfaceVar { name: "color", ty: Type::Vec4, location: 1 },
+    ];
+    shader.outputs = vec![
+        InterfaceVar { name: "position", ty: Type::Vec3, location: 0 },
+        InterfaceVar { name: "color", ty: Type::Vec4, location: 1 },
+    ];
+    validate(&shader).expect("vertex shader with valid interface should type-check");
 }
 
 // ---------- lower ----------
@@ -153,12 +247,8 @@ fn vertex_reading_vertex_index_passes_spirv_val() {
 fn vertex_with_push_constant_passes_spirv_val() {
     let push_constant = PushConstantDesc::new(&[("some_field", Type::Float)]);
     let field_expr = push_constant.field("some_field");
-    let shader = Shader {
-        bindings: vec![],
-        inputs: vec![],
-        outputs: vec![],
-        push_constant: Some(push_constant),
-        stage: StageData::Vertex { position: vec4!(field_expr) },
-    };
+    let mut shader = vertex_shader(vec4!(field_expr));
+    shader.push_constant = Some(push_constant);
+
     assert_spirv_val_passes(&lower_vertex(&shader));
 }
