@@ -1,6 +1,7 @@
 use crate::expr::{BinOp, BuiltinVar, Expr, IntrinsicFn};
-use crate::shader::{Shader, StageData, TypedShader, TypedStage};
+use crate::shader::{InterfaceVar, Shader, StageData, TypedShader, TypedStage};
 use crate::types::Type;
+use std::collections::HashSet;
 use std::error::Error;
 use std::fmt::Display;
 
@@ -92,6 +93,22 @@ pub enum ValidationError {
     Unimplemented {
         feature: &'static str,
     },
+
+    /// `Shader::inputs` contains two variables with the same name.
+    DuplicateInterfaceName {
+        name: &'static str,
+    },
+
+    /// `Shader::inputs` contains two variables with the same location.
+    DuplicateLocation {
+        location: u32,
+    },
+
+    /// `Shader::inputs` contains a variable with a type that can't be expressed
+    InvalidInterfaceType {
+        name: &'static str,
+        ty: Type,
+    },
 }
 
 impl Display for ValidationError {
@@ -163,6 +180,8 @@ pub enum TypedExprKind {
 /// Type-checks `shader.output` and, on success, returns the fully
 /// type-annotated tree ready for `lower::lower`.
 pub fn validate(shader: &Shader) -> Result<TypedShader<'_>, ValidationError> {
+    validate_interface(&shader.inputs)?;
+    validate_interface(&shader.outputs)?;
     match &shader.stage {
         StageData::Fragment { output } => {
             let typed_output = infer(shader, output)?;
@@ -456,4 +475,23 @@ fn intrinsic_result_type(func: IntrinsicFn, arg_types: &[Type]) -> Result<Type, 
             Ok(Type::Float)
         }
     }
+}
+
+fn validate_interface(interface_var: &[InterfaceVar]) -> Result<(), ValidationError> {
+    let mut names = HashSet::new();
+    let mut locations = HashSet::new();
+
+    for var in interface_var {
+        if var.ty.is_opaque() || var.ty.scalar() == Type::Bool {
+            return Err(ValidationError::InvalidInterfaceType { name: var.name, ty: var.ty });
+        }
+        if !names.insert(var.name) {
+            return Err(ValidationError::DuplicateInterfaceName { name: var.name });
+        }
+        if !locations.insert(var.location) {
+            return Err(ValidationError::DuplicateLocation { location: var.location });
+        }
+    }
+
+    Ok(())
 }
