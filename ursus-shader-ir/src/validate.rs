@@ -296,11 +296,8 @@ fn infer(shader: &Shader, expr: &Expr) -> Result<TypedExpr, ValidationError> {
                 return Err(ValidationError::VecConstructArity { ty: *ty, provided_components: total });
             }
 
-            if !components_typed.iter().all(|c| c.ty.scalar() == ty.scalar()) {
-                return Err(ValidationError::VecConstructInvalidComponent {
-                    ty: *ty,
-                    component_ty: components_typed[0].ty,
-                });
+            if let Some(bad) = components_typed.iter().find(|c| c.ty.scalar() != ty.scalar()) {
+                return Err(ValidationError::VecConstructInvalidComponent { ty: *ty, component_ty: bad.ty });
             }
 
             if components_typed.len() == 1 && components_typed[0].ty == *ty {
