@@ -2,7 +2,7 @@ use crate::PushConstantDesc;
 use crate::expr::{BinOp, BuiltinVar, IntrinsicFn};
 use crate::shader::{BindingKind, Shader, TypedShader, TypedStage};
 use crate::types::Type;
-use crate::validate::{TypedExpr, TypedExprKind};
+use crate::validate::{TypedExpr, TypedExprKind, VecConstructForm};
 use rspirv::dr::{Builder, Module, Operand};
 use rspirv::spirv;
 use rspirv::spirv::GlslStd450Op;
@@ -228,9 +228,14 @@ impl LoweringContext {
                 self.declare_builtin(texture);
                 self.declare_builtin(uv);
             }
-            TypedExprKind::VecConstruct { components } => {
-                components.iter().for_each(|component| self.declare_builtin(component));
-            }
+            TypedExprKind::VecConstruct { form } => match form {
+                VecConstructForm::Explicit(components) => {
+                    components.iter().for_each(|component| self.declare_builtin(component));
+                }
+                VecConstructForm::Splat(scalar) => {
+                    self.declare_builtin(scalar);
+                }
+            },
             TypedExprKind::Intrinsic { args, .. } => {
                 args.iter().for_each(|arg| self.declare_builtin(arg));
             }
@@ -289,7 +294,7 @@ impl LoweringContext {
                     .expect("image_sample_implicit_lod should not fail: types are pre-validated")
             }
 
-            TypedExprKind::VecConstruct { components } => self.lower_vec_construct(node.ty, components),
+            TypedExprKind::VecConstruct { form } => self.lower_vec_construct(node.ty, form),
 
             TypedExprKind::Intrinsic { func, args } => self.lower_intrinsic(*func, args, node.ty),
         }
@@ -365,22 +370,20 @@ impl LoweringContext {
         .expect("binary op should not fail: operand types are pre-validated")
     }
 
-    fn lower_vec_construct(&mut self, ty: Type, components: &[TypedExpr]) -> spirv::Word {
+    fn lower_vec_construct(&mut self, ty: Type, form: &VecConstructForm) -> spirv::Word {
         let spirv_result_ty = self.spirv_type(ty);
         let target_count = ty.component_count();
 
-        let component_vals: Vec<spirv::Word> = components.iter().map(|c| self.lower_expr(c)).collect();
+        let component_vals: Vec<spirv::Word> = match form {
+            VecConstructForm::Explicit(components) => components.iter().map(|c| self.lower_expr(c)).collect(),
+            VecConstructForm::Splat(scalar) => {
+                vec![self.lower_expr(scalar); target_count as usize]
+            }
+        };
 
-        if components.len() == 1 && target_count > 1 {
-            let repeated = vec![component_vals[0]; target_count as usize];
-            self.builder
-                .composite_construct(spirv_result_ty, None, repeated)
-                .expect("composite_construct should not fail: splat form is pre-validated")
-        } else {
-            self.builder
-                .composite_construct(spirv_result_ty, None, component_vals)
-                .expect("composite_construct should not fail: component count is pre-validated")
-        }
+        self.builder
+            .composite_construct(spirv_result_ty, None, component_vals)
+            .expect("composite_construct should not fail: component count is pre-validated")
     }
 
     fn lower_intrinsic(&mut self, func: IntrinsicFn, args: &[TypedExpr], result_ty: Type) -> spirv::Word {

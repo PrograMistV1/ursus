@@ -169,12 +169,18 @@ pub enum TypedExprKind {
         uv: Box<TypedExpr>,
     },
     VecConstruct {
-        components: Vec<TypedExpr>,
+        form: VecConstructForm,
     },
     Intrinsic {
         func: IntrinsicFn,
         args: Vec<TypedExpr>,
     },
+}
+
+#[derive(Debug, Clone)]
+pub enum VecConstructForm {
+    Explicit(Vec<TypedExpr>), // vec4(a, b, c, d)
+    Splat(Box<TypedExpr>),    // vec4(scalar)
 }
 
 /// Type-checks `shader.output` and, on success, returns the fully
@@ -273,7 +279,7 @@ fn infer(shader: &Shader, expr: &Expr) -> Result<TypedExpr, ValidationError> {
         }
 
         Expr::VecConstruct { ty, components } => {
-            let components_typed: Vec<TypedExpr> =
+            let mut components_typed: Vec<TypedExpr> =
                 components.iter().map(|c| infer(shader, c)).collect::<Result<_, _>>()?;
 
             let mut total = 0u32;
@@ -297,7 +303,16 @@ fn infer(shader: &Shader, expr: &Expr) -> Result<TypedExpr, ValidationError> {
                 });
             }
 
-            Ok(TypedExpr { ty: *ty, kind: TypedExprKind::VecConstruct { components: components_typed } })
+            if components_typed.len() == 1 && components_typed[0].ty == *ty {
+                return Ok(components_typed.remove(0));
+            }
+
+            let components_form = if is_splat {
+                VecConstructForm::Splat(Box::new(components_typed.remove(0)))
+            } else {
+                VecConstructForm::Explicit(components_typed)
+            };
+            Ok(TypedExpr { ty: *ty, kind: TypedExprKind::VecConstruct { form: components_form } })
         }
 
         Expr::Intrinsic { func, args } => {
