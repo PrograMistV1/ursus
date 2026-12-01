@@ -252,3 +252,25 @@ fn vertex_with_push_constant_passes_spirv_val() {
 
     assert_spirv_val_passes(&lower_vertex(&shader));
 }
+
+#[test]
+fn vertex_input_used_in_position_passes_spirv_val() {
+    let mut shader = vertex_shader(vec4!(Expr::InputRef("position")));
+    shader.inputs = vec![InterfaceVar { name: "position", ty: Type::Vec4, location: 0 }];
+
+    assert_spirv_val_passes(&lower_vertex(&shader));
+}
+
+#[test]
+fn vertex_input_is_declared_with_location_decoration() {
+    let mut shader = vertex_shader(vec4!(Expr::InputRef("position")));
+    shader.inputs = vec![InterfaceVar { name: "position", ty: Type::Vec4, location: 0 }];
+
+    let module = lower_vertex(&shader);
+    let text = module.disassemble();
+
+    assert!(
+        text.lines().any(|line| line.contains("OpDecorate") && line.contains("Location 0")),
+        "missing Location 0 decoration:\n{text}"
+    );
+}

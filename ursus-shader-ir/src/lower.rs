@@ -66,11 +66,12 @@ fn lower_fragment_shader(fragment: &Shader, typed_output: &TypedExpr) -> Module 
     ctx.builder.module()
 }
 
-fn lower_vertex_shader(vertex: &Shader, typed_position: &TypedExpr) -> Module {
+fn lower_vertex_shader(shader: &Shader, typed_position: &TypedExpr) -> Module {
     let mut ctx = LoweringContext::new();
     ctx.declare_builtin(typed_position);
-    ctx.declare_bindings(vertex);
-    ctx.declare_push_constant(vertex);
+    ctx.declare_inputs(shader);
+    ctx.declare_bindings(shader);
+    ctx.declare_push_constant(shader);
 
     let position_ty = ctx.spirv_type(typed_position.ty);
     let position_ptr_ty = ctx.builder.type_pointer(None, spirv::StorageClass::Output, position_ty);
@@ -94,6 +95,7 @@ fn lower_vertex_shader(vertex: &Shader, typed_position: &TypedExpr) -> Module {
 
     let mut interface = vec![position];
     interface.extend(ctx.builtin.values().copied());
+    interface.extend(ctx.inputs.values().copied());
     ctx.builder.entry_point(spirv::ExecutionModel::Vertex, main_fn, "main", interface);
 
     ctx.builder.module()
@@ -240,6 +242,18 @@ impl LoweringContext {
                 args.iter().for_each(|arg| self.declare_builtin(arg));
             }
             _ => {}
+        }
+    }
+
+    fn declare_inputs(&mut self, shader: &Shader) {
+        for input in &shader.inputs {
+            let input_ty = self.spirv_type(input.ty);
+            let ptr_ty = self.builder.type_pointer(None, spirv::StorageClass::Input, input_ty);
+            let var = self.builder.variable(ptr_ty, None, spirv::StorageClass::Input, None);
+
+            self.builder.decorate(var, spirv::Decoration::Location, vec![Operand::LiteralBit32(input.location)]);
+
+            self.inputs.insert(input.name, var);
         }
     }
 
