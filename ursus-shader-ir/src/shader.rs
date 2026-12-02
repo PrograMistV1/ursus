@@ -35,23 +35,32 @@ pub struct Shader {
 }
 
 impl Shader {
-    pub fn binding(&self, name: &str) -> &Binding {
-        self.bindings
-            .iter()
-            .find(|(n, _)| *n == name)
-            .map(|(_, b)| b)
-            .unwrap_or_else(|| panic!("Shader::binding: no binding named '{name}'"))
+    /// Looks up a resource binding by name in `Shader::bindings`.
+    ///
+    /// Returns `None` if no binding with this name is declared. The lookup is by
+    /// name only, not by set or binding number. Names are unique in a shader that
+    /// has passed `validate`; on an unvalidated shader this method does not check
+    /// uniqueness.
+    pub fn binding(&self, name: &str) -> Option<&Binding> {
+        self.bindings.iter().find(|(n, _)| *n == name).map(|(_, binding)| binding)
     }
 
-    pub fn input(&self, name: &str) -> &InterfaceVar {
-        self.inputs.iter().find(|v| v.name == name).unwrap_or_else(|| panic!("Shader::input: no input named '{name}'"))
+    /// Looks up an input variable by name in `Shader::inputs`.
+    ///
+    /// Returns `None` if no input with this name is declared. The lookup is by
+    /// name only, not by location. Names are unique in a shader that has passed
+    /// `validate`; on an unvalidated shader this method does not check uniqueness.
+    pub fn input(&self, name: &str) -> Option<&InterfaceVar> {
+        self.inputs.iter().find(|v| v.name == name).map(|v| v)
     }
 
-    pub fn output(&self, name: &str) -> &InterfaceVar {
-        self.outputs
-            .iter()
-            .find(|v| v.name == name)
-            .unwrap_or_else(|| panic!("Shader::output: no output named '{name}'"))
+    /// Looks up an output variable by name in `Shader::outputs`.
+    ///
+    /// Returns `None` if no output with this name is declared. The lookup is by
+    /// name only, not by location. Names are unique in a shader that has passed
+    /// `validate`; on an unvalidated shader this method does not check uniqueness.
+    pub fn output(&self, name: &str) -> Option<&InterfaceVar> {
+        self.outputs.iter().find(|v| v.name == name).map(|v| v)
     }
 }
 
