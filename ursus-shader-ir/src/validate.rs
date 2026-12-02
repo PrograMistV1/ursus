@@ -218,17 +218,12 @@ fn infer(shader: &Shader, expr: &Expr) -> Result<TypedExpr, ValidationError> {
         Expr::Builtin(b) => Ok(TypedExpr { ty: b.ty(), kind: TypedExprKind::Builtin(*b) }),
 
         Expr::BindingRef(name) => {
-            let binding = shader
-                .bindings
-                .iter()
-                .find(|(n, _)| n == name)
-                .map(|(_, b)| b)
-                .ok_or(ValidationError::UnknownBinding { name })?;
+            let binding = shader.binding(name).ok_or(ValidationError::UnknownBinding { name })?;
             Ok(TypedExpr { ty: binding_type(binding.kind), kind: TypedExprKind::BindingRef(name) })
         }
 
         Expr::InputRef(name) => {
-            let input = shader.inputs.iter().find(|v| v.name == *name).ok_or(ValidationError::UnknownInput { name })?;
+            let input = shader.input(name).ok_or(ValidationError::UnknownInput { name })?;
             Ok(TypedExpr { ty: input.ty, kind: TypedExprKind::InputRef(name) })
         }
 
