@@ -17,6 +17,10 @@ pub enum ValidationError {
         name: &'static str,
     },
 
+    UnknownOutput {
+        name: &'static str,
+    },
+
     /// A swizzle pattern referenced a component that doesn't exist on the
     /// base type (e.g. `.z` on a `Vec2`), or was empty, or exceeded 4
     /// components, or mixed component sets (e.g. `.xr`).
@@ -193,12 +197,27 @@ pub fn validate(shader: &Shader) -> Result<TypedShader<'_>, ValidationError> {
             let typed_output = infer(shader, output)?;
             Ok(TypedShader { shader, stage: TypedStage::Fragment { output: typed_output } })
         }
-        StageData::Vertex { position } => {
+        StageData::Vertex { position, varyings } => {
             let typed_position = infer(shader, position)?;
             if typed_position.ty != Type::Vec4 {
                 return Err(ValidationError::OutputTypeMismatch { expected: Type::Vec4, got: typed_position.ty });
             }
-            Ok(TypedShader { shader, stage: TypedStage::Vertex { position: typed_position } })
+            let typed_varyings = varyings
+                .iter()
+                .map(|(name, expr)| {
+                    let typed_varying = infer(shader, expr)?;
+                    let shader_output = shader.output(name).ok_or(ValidationError::UnknownOutput { name })?;
+                    if typed_varying.ty != shader_output.ty {
+                        return Err(ValidationError::OutputTypeMismatch {
+                            expected: shader_output.ty,
+                            got: typed_varying.ty,
+                        });
+                    }
+                    Ok((*name, typed_varying))
+                })
+                .collect::<Result<_, _>>()?;
+
+            Ok(TypedShader { shader, stage: TypedStage::Vertex { position: typed_position, varyings: typed_varyings } })
         }
         StageData::Compute => Err(ValidationError::Unimplemented { feature: "StageData::Compute" }),
         StageData::Geometry => Err(ValidationError::Unimplemented { feature: "StageData::Geometry" }),

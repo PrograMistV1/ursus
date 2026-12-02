@@ -22,7 +22,7 @@ struct LoweringContext {
 pub fn lower(typed_shader: &TypedShader) -> Module {
     match &typed_shader.stage {
         TypedStage::Fragment { output } => lower_fragment_shader(typed_shader.shader, output),
-        TypedStage::Vertex { position } => lower_vertex_shader(typed_shader.shader, position),
+        TypedStage::Vertex { position, varyings } => lower_vertex_shader(typed_shader.shader, position, varyings),
         TypedStage::Compute
         | TypedStage::Geometry
         | TypedStage::TessellationControl
@@ -61,12 +61,14 @@ fn lower_fragment_shader(fragment: &Shader, typed_output: &TypedExpr) -> Module 
     ctx.builder.entry_point(spirv::ExecutionModel::Fragment, main_fn, "main", interface);
     ctx.builder.execution_mode(main_fn, spirv::ExecutionMode::OriginUpperLeft, vec![]);
 
-    let _ = ctx.glsl_ext;
-
     ctx.builder.module()
 }
 
-fn lower_vertex_shader(shader: &Shader, typed_position: &TypedExpr) -> Module {
+fn lower_vertex_shader(
+    shader: &Shader,
+    typed_position: &TypedExpr,
+    varyings: &Vec<(&'static str, TypedExpr)>,
+) -> Module {
     let mut ctx = LoweringContext::new();
     ctx.declare_builtin(typed_position);
     ctx.declare_inputs(shader);
@@ -77,6 +79,17 @@ fn lower_vertex_shader(shader: &Shader, typed_position: &TypedExpr) -> Module {
     let position_ptr_ty = ctx.builder.type_pointer(None, spirv::StorageClass::Output, position_ty);
     let position = ctx.builder.variable(position_ptr_ty, None, spirv::StorageClass::Output, None);
     ctx.builder.decorate(position, spirv::Decoration::BuiltIn, vec![Operand::BuiltIn(spirv::BuiltIn::Position)]);
+
+    for (varying_name, typed_varying) in varyings {
+        ctx.declare_builtin(typed_varying);
+        let varying_ty = ctx.spirv_type(typed_varying.ty);
+        let varying_ptr_ty = ctx.builder.type_pointer(None, spirv::StorageClass::Output, varying_ty);
+        let varying_var = ctx.builder.variable(varying_ptr_ty, None, spirv::StorageClass::Output, None);
+        let varying_location =
+            shader.output(varying_name).expect("validate should have rejected undeclared varying output").location;
+        ctx.builder.decorate(varying_var, spirv::Decoration::Location, vec![Operand::LiteralBit32(varying_location)]);
+        ctx.outputs.insert(*varying_name, varying_var);
+    }
 
     let type_void = ctx.builder.type_void();
     let type_fn_void = ctx.builder.type_function(type_void, vec![]);

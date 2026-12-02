@@ -5,8 +5,13 @@ use std::fmt::Debug;
 
 #[derive(Debug)]
 pub enum StageData {
-    Fragment { output: Expr },
-    Vertex { position: Expr },
+    Fragment {
+        output: Expr,
+    },
+    Vertex {
+        position: Expr,
+        varyings: Vec<(&'static str, Expr)>,
+    },
     Compute,
     Geometry,
     TessellationControl,
@@ -15,8 +20,13 @@ pub enum StageData {
 
 #[derive(Debug)]
 pub enum TypedStage {
-    Fragment { output: TypedExpr },
-    Vertex { position: TypedExpr },
+    Fragment {
+        output: TypedExpr,
+    },
+    Vertex {
+        position: TypedExpr,
+        varyings: Vec<(&'static str, TypedExpr)>,
+    },
     Compute,
     Geometry,
     TessellationControl,
@@ -51,7 +61,7 @@ impl Shader {
     /// name only, not by location. Names are unique in a shader that has passed
     /// `validate`; on an unvalidated shader this method does not check uniqueness.
     pub fn input(&self, name: &str) -> Option<&InterfaceVar> {
-        self.inputs.iter().find(|v| v.name == name).map(|v| v)
+        self.inputs.iter().find(|v| v.name == name)
     }
 
     /// Looks up an output variable by name in `Shader::outputs`.
@@ -60,7 +70,7 @@ impl Shader {
     /// name only, not by location. Names are unique in a shader that has passed
     /// `validate`; on an unvalidated shader this method does not check uniqueness.
     pub fn output(&self, name: &str) -> Option<&InterfaceVar> {
-        self.outputs.iter().find(|v| v.name == name).map(|v| v)
+        self.outputs.iter().find(|v| v.name == name)
     }
 }
 
