@@ -14,7 +14,6 @@ struct LoweringContext {
     glsl_ext: spirv::Word,
     builtin: HashMap<BuiltinVar, spirv::Word>,
     inputs: HashMap<&'static str, spirv::Word>,
-    outputs: HashMap<&'static str, spirv::Word>,
     bindings: HashMap<&'static str, spirv::Word>,
     push_constant_var: Option<(PushConstantDesc, spirv::Word)>,
 }
@@ -80,6 +79,7 @@ fn lower_vertex_shader(
     let position = ctx.builder.variable(position_ptr_ty, None, spirv::StorageClass::Output, None);
     ctx.builder.decorate(position, spirv::Decoration::BuiltIn, vec![Operand::BuiltIn(spirv::BuiltIn::Position)]);
 
+    let mut varying_vars: Vec<(&TypedExpr, spirv::Word)> = vec![];
     for (varying_name, typed_varying) in varyings {
         ctx.declare_builtin(typed_varying);
         let varying_ty = ctx.spirv_type(typed_varying.ty);
@@ -88,7 +88,12 @@ fn lower_vertex_shader(
         let varying_location =
             shader.output(varying_name).expect("validate should have rejected undeclared varying output").location;
         ctx.builder.decorate(varying_var, spirv::Decoration::Location, vec![Operand::LiteralBit32(varying_location)]);
-        ctx.outputs.insert(*varying_name, varying_var);
+
+        if matches!(typed_varying.ty.scalar(), Type::Int | Type::UInt) {
+            ctx.builder.decorate(varying_var, spirv::Decoration::Flat, vec![])
+        }
+
+        varying_vars.push((typed_varying, varying_var));
     }
 
     let type_void = ctx.builder.type_void();
@@ -103,12 +108,18 @@ fn lower_vertex_shader(
     let result = ctx.lower_expr(typed_position);
     ctx.builder.store(position, result, None, vec![]).expect("store should not fail: types are pre-validated");
 
+    varying_vars.iter().for_each(|(typed_varying, varying_var)| {
+        let result = ctx.lower_expr(typed_varying);
+        ctx.builder.store(*varying_var, result, None, vec![]).expect("store should not fail: types are pre-validated");
+    });
+
     ctx.builder.ret().expect("ret should not fail at the end of a void function's only block");
     ctx.builder.end_function().expect("end_function should not fail immediately after ret");
 
     let mut interface = vec![position];
     interface.extend(ctx.builtin.values().copied());
     interface.extend(ctx.inputs.values().copied());
+    interface.extend(varying_vars.iter().map(|(_, var)| *var));
     ctx.builder.entry_point(spirv::ExecutionModel::Vertex, main_fn, "main", interface);
 
     ctx.builder.module()
@@ -129,7 +140,6 @@ impl LoweringContext {
             builtin: HashMap::new(),
             bindings: HashMap::new(),
             inputs: HashMap::new(),
-            outputs: HashMap::new(),
             push_constant_var: None,
         }
     }
