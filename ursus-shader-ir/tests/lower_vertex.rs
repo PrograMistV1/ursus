@@ -26,14 +26,11 @@ fn lower_vertex(shader: &Shader) -> rspirv::dr::Module {
 }
 
 fn assert_spirv_val_passes(module: &rspirv::dr::Module) {
-    let Ok(spirv_val_check) = Command::new("spirv-val").arg("--version").output() else {
-        eprintln!("spirv-val not found on PATH, skipping validation test");
-        return;
-    };
-    if !spirv_val_check.status.success() {
-        eprintln!("spirv-val --version failed, skipping validation test");
-        return;
-    }
+    let version = Command::new("spirv-val")
+        .arg("--version")
+        .output()
+        .expect("spirv-val not found on PATH: install the Vulkan SDK or add spirv-val to PATH");
+    assert!(version.status.success(), "spirv-val --version failed:\n{}", String::from_utf8_lossy(&version.stderr));
 
     let words = module.assemble();
     let bytes: Vec<u8> = words.iter().flat_map(|w| w.to_le_bytes()).collect();
