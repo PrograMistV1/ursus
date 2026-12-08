@@ -2,7 +2,7 @@ use crate::PushConstantDesc;
 use crate::expr::{BinOp, BuiltinVar, IntrinsicFn};
 use crate::shader::{BindingKind, Shader, TypedShader, TypedStage};
 use crate::types::Type;
-use crate::validate::{TypedExpr, TypedExprKind};
+use crate::validate::{TypedExpr, TypedExprKind, VecConstructForm};
 use rspirv::dr::{Builder, Module, Operand};
 use rspirv::spirv;
 use rspirv::spirv::GlslStd450Op;
@@ -14,7 +14,6 @@ struct LoweringContext {
     glsl_ext: spirv::Word,
     builtin: HashMap<BuiltinVar, spirv::Word>,
     inputs: HashMap<&'static str, spirv::Word>,
-    outputs: HashMap<&'static str, spirv::Word>,
     bindings: HashMap<&'static str, spirv::Word>,
     push_constant_var: Option<(PushConstantDesc, spirv::Word)>,
 }
@@ -22,7 +21,7 @@ struct LoweringContext {
 pub fn lower(typed_shader: &TypedShader) -> Module {
     match &typed_shader.stage {
         TypedStage::Fragment { output } => lower_fragment_shader(typed_shader.shader, output),
-        TypedStage::Vertex { position } => lower_vertex_shader(typed_shader.shader, position),
+        TypedStage::Vertex { position, varyings } => lower_vertex_shader(typed_shader.shader, position, varyings),
         TypedStage::Compute
         | TypedStage::Geometry
         | TypedStage::TessellationControl
@@ -61,21 +60,41 @@ fn lower_fragment_shader(fragment: &Shader, typed_output: &TypedExpr) -> Module 
     ctx.builder.entry_point(spirv::ExecutionModel::Fragment, main_fn, "main", interface);
     ctx.builder.execution_mode(main_fn, spirv::ExecutionMode::OriginUpperLeft, vec![]);
 
-    let _ = ctx.glsl_ext;
-
     ctx.builder.module()
 }
 
-fn lower_vertex_shader(vertex: &Shader, typed_position: &TypedExpr) -> Module {
+fn lower_vertex_shader(
+    shader: &Shader,
+    typed_position: &TypedExpr,
+    varyings: &Vec<(&'static str, TypedExpr)>,
+) -> Module {
     let mut ctx = LoweringContext::new();
     ctx.declare_builtin(typed_position);
-    ctx.declare_bindings(vertex);
-    ctx.declare_push_constant(vertex);
+    ctx.declare_inputs(shader);
+    ctx.declare_bindings(shader);
+    ctx.declare_push_constant(shader);
 
     let position_ty = ctx.spirv_type(typed_position.ty);
     let position_ptr_ty = ctx.builder.type_pointer(None, spirv::StorageClass::Output, position_ty);
     let position = ctx.builder.variable(position_ptr_ty, None, spirv::StorageClass::Output, None);
     ctx.builder.decorate(position, spirv::Decoration::BuiltIn, vec![Operand::BuiltIn(spirv::BuiltIn::Position)]);
+
+    let mut varying_vars: Vec<(&TypedExpr, spirv::Word)> = vec![];
+    for (varying_name, typed_varying) in varyings {
+        ctx.declare_builtin(typed_varying);
+        let varying_ty = ctx.spirv_type(typed_varying.ty);
+        let varying_ptr_ty = ctx.builder.type_pointer(None, spirv::StorageClass::Output, varying_ty);
+        let varying_var = ctx.builder.variable(varying_ptr_ty, None, spirv::StorageClass::Output, None);
+        let varying_location =
+            shader.output(varying_name).expect("validate should have rejected undeclared varying output").location;
+        ctx.builder.decorate(varying_var, spirv::Decoration::Location, vec![Operand::LiteralBit32(varying_location)]);
+
+        if matches!(typed_varying.ty.scalar(), Type::Int | Type::UInt) {
+            ctx.builder.decorate(varying_var, spirv::Decoration::Flat, vec![])
+        }
+
+        varying_vars.push((typed_varying, varying_var));
+    }
 
     let type_void = ctx.builder.type_void();
     let type_fn_void = ctx.builder.type_function(type_void, vec![]);
@@ -89,11 +108,18 @@ fn lower_vertex_shader(vertex: &Shader, typed_position: &TypedExpr) -> Module {
     let result = ctx.lower_expr(typed_position);
     ctx.builder.store(position, result, None, vec![]).expect("store should not fail: types are pre-validated");
 
+    varying_vars.iter().for_each(|(typed_varying, varying_var)| {
+        let result = ctx.lower_expr(typed_varying);
+        ctx.builder.store(*varying_var, result, None, vec![]).expect("store should not fail: types are pre-validated");
+    });
+
     ctx.builder.ret().expect("ret should not fail at the end of a void function's only block");
     ctx.builder.end_function().expect("end_function should not fail immediately after ret");
 
     let mut interface = vec![position];
     interface.extend(ctx.builtin.values().copied());
+    interface.extend(ctx.inputs.values().copied());
+    interface.extend(varying_vars.iter().map(|(_, var)| *var));
     ctx.builder.entry_point(spirv::ExecutionModel::Vertex, main_fn, "main", interface);
 
     ctx.builder.module()
@@ -114,7 +140,6 @@ impl LoweringContext {
             builtin: HashMap::new(),
             bindings: HashMap::new(),
             inputs: HashMap::new(),
-            outputs: HashMap::new(),
             push_constant_var: None,
         }
     }
@@ -228,13 +253,30 @@ impl LoweringContext {
                 self.declare_builtin(texture);
                 self.declare_builtin(uv);
             }
-            TypedExprKind::VecConstruct { components } => {
-                components.iter().for_each(|component| self.declare_builtin(component));
-            }
+            TypedExprKind::VecConstruct { form } => match form {
+                VecConstructForm::Explicit(components) => {
+                    components.iter().for_each(|component| self.declare_builtin(component));
+                }
+                VecConstructForm::Splat(scalar) => {
+                    self.declare_builtin(scalar);
+                }
+            },
             TypedExprKind::Intrinsic { args, .. } => {
                 args.iter().for_each(|arg| self.declare_builtin(arg));
             }
             _ => {}
+        }
+    }
+
+    fn declare_inputs(&mut self, shader: &Shader) {
+        for input in &shader.inputs {
+            let input_ty = self.spirv_type(input.ty);
+            let ptr_ty = self.builder.type_pointer(None, spirv::StorageClass::Input, input_ty);
+            let var = self.builder.variable(ptr_ty, None, spirv::StorageClass::Input, None);
+
+            self.builder.decorate(var, spirv::Decoration::Location, vec![Operand::LiteralBit32(input.location)]);
+
+            self.inputs.insert(input.name, var);
         }
     }
 
@@ -289,7 +331,7 @@ impl LoweringContext {
                     .expect("image_sample_implicit_lod should not fail: types are pre-validated")
             }
 
-            TypedExprKind::VecConstruct { components } => self.lower_vec_construct(node.ty, components),
+            TypedExprKind::VecConstruct { form } => self.lower_vec_construct(node.ty, form),
 
             TypedExprKind::Intrinsic { func, args } => self.lower_intrinsic(*func, args, node.ty),
         }
@@ -365,22 +407,20 @@ impl LoweringContext {
         .expect("binary op should not fail: operand types are pre-validated")
     }
 
-    fn lower_vec_construct(&mut self, ty: Type, components: &[TypedExpr]) -> spirv::Word {
+    fn lower_vec_construct(&mut self, ty: Type, form: &VecConstructForm) -> spirv::Word {
         let spirv_result_ty = self.spirv_type(ty);
         let target_count = ty.component_count();
 
-        let component_vals: Vec<spirv::Word> = components.iter().map(|c| self.lower_expr(c)).collect();
+        let component_vals: Vec<spirv::Word> = match form {
+            VecConstructForm::Explicit(components) => components.iter().map(|c| self.lower_expr(c)).collect(),
+            VecConstructForm::Splat(scalar) => {
+                vec![self.lower_expr(scalar); target_count as usize]
+            }
+        };
 
-        if components.len() == 1 && target_count > 1 {
-            let repeated = vec![component_vals[0]; target_count as usize];
-            self.builder
-                .composite_construct(spirv_result_ty, None, repeated)
-                .expect("composite_construct should not fail: splat form is pre-validated")
-        } else {
-            self.builder
-                .composite_construct(spirv_result_ty, None, component_vals)
-                .expect("composite_construct should not fail: component count is pre-validated")
-        }
+        self.builder
+            .composite_construct(spirv_result_ty, None, component_vals)
+            .expect("composite_construct should not fail: component count is pre-validated")
     }
 
     fn lower_intrinsic(&mut self, func: IntrinsicFn, args: &[TypedExpr], result_ty: Type) -> spirv::Word {

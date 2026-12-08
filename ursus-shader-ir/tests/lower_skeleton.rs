@@ -68,14 +68,11 @@ fn post_process_lowers_to_nonempty_spirv_module() {
 /// before trusting any lowering change.
 #[test]
 fn constant_white_fragment_shader_passes_spirv_val() {
-    let Ok(spirv_val_check) = Command::new("spirv-val").arg("--version").output() else {
-        eprintln!("spirv-val not found on PATH, skipping validation test");
-        return;
-    };
-    if !spirv_val_check.status.success() {
-        eprintln!("spirv-val --version failed, skipping validation test");
-        return;
-    }
+    let version = Command::new("spirv-val")
+        .arg("--version")
+        .output()
+        .expect("spirv-val not found on PATH: install the Vulkan SDK or add spirv-val to PATH");
+    assert!(version.status.success(), "spirv-val --version failed:\n{}", String::from_utf8_lossy(&version.stderr));
 
     let shader = build_post_process();
     let typed_shader = validate(&shader).expect("post_process.frag IR tree should type-check");
@@ -88,7 +85,11 @@ fn constant_white_fragment_shader_passes_spirv_val() {
     file.write_all(&bytes).expect("failed to write .spv bytes");
     drop(file);
 
-    let output = Command::new("spirv-val").arg(&tmp_path).output().expect("failed to run spirv-val");
+    let output = Command::new("spirv-val")
+        .arg(&tmp_path)
+        .args(["--target-env", "vulkan1.3"])
+        .output()
+        .expect("failed to run spirv-val");
 
     let _ = remove_file(&tmp_path);
 

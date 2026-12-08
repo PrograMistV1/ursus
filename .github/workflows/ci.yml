@@ -30,6 +30,9 @@ jobs:
           sudo apt-get install -y shaderc
           which glslc
 
+      - name: Install spirv-tools
+        run: sudo apt-get install -y spirv-tools
+
       - name: Cache dependencies
         uses: Swatinem/rust-cache@v2
 

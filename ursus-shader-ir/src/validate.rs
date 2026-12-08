@@ -17,6 +17,10 @@ pub enum ValidationError {
         name: &'static str,
     },
 
+    UnknownOutput {
+        name: &'static str,
+    },
+
     /// A swizzle pattern referenced a component that doesn't exist on the
     /// base type (e.g. `.z` on a `Vec2`), or was empty, or exceeded 4
     /// components, or mixed component sets (e.g. `.xr`).
@@ -169,12 +173,18 @@ pub enum TypedExprKind {
         uv: Box<TypedExpr>,
     },
     VecConstruct {
-        components: Vec<TypedExpr>,
+        form: VecConstructForm,
     },
     Intrinsic {
         func: IntrinsicFn,
         args: Vec<TypedExpr>,
     },
+}
+
+#[derive(Debug, Clone)]
+pub enum VecConstructForm {
+    Explicit(Vec<TypedExpr>), // vec4(a, b, c, d)
+    Splat(Box<TypedExpr>),    // vec4(scalar)
 }
 
 /// Type-checks `shader.output` and, on success, returns the fully
@@ -187,12 +197,27 @@ pub fn validate(shader: &Shader) -> Result<TypedShader<'_>, ValidationError> {
             let typed_output = infer(shader, output)?;
             Ok(TypedShader { shader, stage: TypedStage::Fragment { output: typed_output } })
         }
-        StageData::Vertex { position } => {
+        StageData::Vertex { position, varyings } => {
             let typed_position = infer(shader, position)?;
             if typed_position.ty != Type::Vec4 {
                 return Err(ValidationError::OutputTypeMismatch { expected: Type::Vec4, got: typed_position.ty });
             }
-            Ok(TypedShader { shader, stage: TypedStage::Vertex { position: typed_position } })
+            let typed_varyings = varyings
+                .iter()
+                .map(|(name, expr)| {
+                    let typed_varying = infer(shader, expr)?;
+                    let shader_output = shader.output(name).ok_or(ValidationError::UnknownOutput { name })?;
+                    if typed_varying.ty != shader_output.ty {
+                        return Err(ValidationError::OutputTypeMismatch {
+                            expected: shader_output.ty,
+                            got: typed_varying.ty,
+                        });
+                    }
+                    Ok((*name, typed_varying))
+                })
+                .collect::<Result<_, _>>()?;
+
+            Ok(TypedShader { shader, stage: TypedStage::Vertex { position: typed_position, varyings: typed_varyings } })
         }
         StageData::Compute => Err(ValidationError::Unimplemented { feature: "StageData::Compute" }),
         StageData::Geometry => Err(ValidationError::Unimplemented { feature: "StageData::Geometry" }),
@@ -212,17 +237,12 @@ fn infer(shader: &Shader, expr: &Expr) -> Result<TypedExpr, ValidationError> {
         Expr::Builtin(b) => Ok(TypedExpr { ty: b.ty(), kind: TypedExprKind::Builtin(*b) }),
 
         Expr::BindingRef(name) => {
-            let binding = shader
-                .bindings
-                .iter()
-                .find(|(n, _)| n == name)
-                .map(|(_, b)| b)
-                .ok_or(ValidationError::UnknownBinding { name })?;
+            let binding = shader.binding(name).ok_or(ValidationError::UnknownBinding { name })?;
             Ok(TypedExpr { ty: binding_type(binding.kind), kind: TypedExprKind::BindingRef(name) })
         }
 
         Expr::InputRef(name) => {
-            let input = shader.inputs.iter().find(|v| v.name == *name).ok_or(ValidationError::UnknownInput { name })?;
+            let input = shader.input(name).ok_or(ValidationError::UnknownInput { name })?;
             Ok(TypedExpr { ty: input.ty, kind: TypedExprKind::InputRef(name) })
         }
 
@@ -273,7 +293,7 @@ fn infer(shader: &Shader, expr: &Expr) -> Result<TypedExpr, ValidationError> {
         }
 
         Expr::VecConstruct { ty, components } => {
-            let components_typed: Vec<TypedExpr> =
+            let mut components_typed: Vec<TypedExpr> =
                 components.iter().map(|c| infer(shader, c)).collect::<Result<_, _>>()?;
 
             let mut total = 0u32;
@@ -290,14 +310,20 @@ fn infer(shader: &Shader, expr: &Expr) -> Result<TypedExpr, ValidationError> {
                 return Err(ValidationError::VecConstructArity { ty: *ty, provided_components: total });
             }
 
-            if !components_typed.iter().all(|c| c.ty.scalar() == ty.scalar()) {
-                return Err(ValidationError::VecConstructInvalidComponent {
-                    ty: *ty,
-                    component_ty: components_typed[0].ty,
-                });
+            if let Some(bad) = components_typed.iter().find(|c| c.ty.scalar() != ty.scalar()) {
+                return Err(ValidationError::VecConstructInvalidComponent { ty: *ty, component_ty: bad.ty });
             }
 
-            Ok(TypedExpr { ty: *ty, kind: TypedExprKind::VecConstruct { components: components_typed } })
+            if components_typed.len() == 1 && components_typed[0].ty == *ty {
+                return Ok(components_typed.remove(0));
+            }
+
+            let components_form = if is_splat {
+                VecConstructForm::Splat(Box::new(components_typed.remove(0)))
+            } else {
+                VecConstructForm::Explicit(components_typed)
+            };
+            Ok(TypedExpr { ty: *ty, kind: TypedExprKind::VecConstruct { form: components_form } })
         }
 
         Expr::Intrinsic { func, args } => {
