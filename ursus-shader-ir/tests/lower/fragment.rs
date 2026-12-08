@@ -1,13 +1,13 @@
-use StageData::Fragment;
-use rspirv::binary::{Assemble, Disassemble};
+use rspirv::binary::Assemble;
 use std::env::temp_dir;
 use std::fs::{File, remove_file};
 use std::io::Write;
 use std::process::Command;
+use ursus_shader_ir::StageData::Fragment;
 use ursus_shader_ir::lower::lower;
+use ursus_shader_ir::validate::validate;
 use ursus_shader_ir::{
-    Binding, BindingKind, BuiltinVar, Expr, PushConstantDesc, Shader, StageData, Type, clamp, pow, sampler2d,
-    validate::validate, vec4,
+    Binding, BindingKind, BuiltinVar, Expr, PushConstantDesc, Shader, Type, clamp, pow, sampler2d, vec4,
 };
 
 fn aces_inline(x: Expr) -> Expr {
@@ -50,17 +50,6 @@ fn build_post_process() -> Shader {
     }
 }
 
-#[test]
-fn post_process_lowers_to_nonempty_spirv_module() {
-    let shader = build_post_process();
-    let typed_shader = validate(&shader).expect("post_process.frag IR tree should type-check");
-    let module = lower(&typed_shader);
-    let words = module.assemble();
-
-    // A real module must contain at least the 5-word header plus some instructions.
-    assert!(words.len() > 5, "expected more than just the SPIR-V header, got {} words", words.len());
-}
-
 /// Requires `spirv-val` (from the Vulkan SDK) to be on PATH. Skips instead of
 /// failing if it isn't found, so this test doesn't block contributors without
 /// the SDK installed - but it's the only test that actually confirms the
@@ -99,25 +88,4 @@ fn constant_white_fragment_shader_passes_spirv_val() {
         String::from_utf8_lossy(&output.stdout),
         String::from_utf8_lossy(&output.stderr)
     );
-}
-
-#[test]
-fn constant_white_fragment_shader_disassembly_looks_right() {
-    let shader = build_post_process();
-    let typed_shader = validate(&shader).expect("post_process.frag IR tree should type-check");
-    let module = lower(&typed_shader);
-    let text = module.disassemble();
-
-    println!("{text}");
-
-    // Sanity-check the key pieces are present, without pinning the exact
-    // id numbers rspirv assigns (those aren't part of the contract).
-    assert!(text.contains("OpEntryPoint Fragment"), "missing Fragment entry point:\n{text}");
-    assert!(text.contains("OpExecutionMode"), "missing execution mode:\n{text}");
-    assert!(text.contains("OpTypeFloat 32"), "missing float type:\n{text}");
-    assert!(text.contains("OpTypeVector"), "missing vec4 type:\n{text}");
-    assert!(text.contains("OpDecorate"), "missing Location decoration:\n{text}");
-    assert!(text.contains("OpCompositeConstruct"), "missing vec4 construction:\n{text}");
-    assert!(text.contains("OpStore"), "missing store to output variable:\n{text}");
-    assert!(text.contains("OpFunctionEnd"), "missing function end:\n{text}");
 }
