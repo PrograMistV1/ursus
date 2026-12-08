@@ -5,7 +5,7 @@ use ursus_shader_ir::StageData::Fragment;
 use ursus_shader_ir::Type::{Bool, Float, UInt, UVec2, UVec3, UVec4, Vec2, Vec3, Vec4};
 use ursus_shader_ir::shader::TypedStage;
 use ursus_shader_ir::validate::{ValidationError, validate};
-use ursus_shader_ir::{Expr, IntrinsicFn, PushConstantDesc, PushConstantFieldDesc, Shader, Type};
+use ursus_shader_ir::{Expr, IntrinsicFn, PushConstantDesc, PushConstantFieldDesc, Shader, Type, dot};
 
 // TODO: tests for opaque operands (Sampler2D, SamplerCube, Sampler2DShadow)
 // are postponed: intrinsic_of cannot build opaque fields via push constants.
@@ -317,4 +317,28 @@ func_accepted! {
     dot_on_vec2_is_accepted => (Dot, [Vec2, Vec2], Float),
     dot_on_vec3_is_accepted => (Dot, [Vec3, Vec3], Float),
     dot_on_vec4_is_accepted => (Dot, [Vec4, Vec4], Float),
+}
+
+fn shader_with_output(output: Expr) -> Shader {
+    Shader { bindings: vec![], inputs: vec![], outputs: vec![], push_constant: None, stage: Fragment { output } }
+}
+
+#[test]
+fn intrinsic_called_with_wrong_arity_is_rejected() {
+    // dot(x) - only one argument, dot needs two.
+    let invalid = Expr::Intrinsic { func: Dot, args: vec![Expr::Constant(1.0)] };
+
+    let shader = shader_with_output(invalid);
+    let err = validate(&shader).expect_err("dot() with one argument should fail arity check");
+    assert!(matches!(err, ValidationError::IntrinsicArity { func: Dot, expected: 2, got: 1 }));
+}
+
+#[test]
+fn intrinsic_dot_on_scalars_is_rejected() {
+    // dot(1.0, 2.0) - same type on both sides, but neither is a vector.
+    let invalid = dot(Expr::Constant(1.0), Expr::Constant(2.0));
+
+    let shader = shader_with_output(invalid);
+    let err = validate(&shader).expect_err("dot() on two scalars should fail - dot requires vector operands");
+    assert!(matches!(err, ValidationError::IntrinsicTypeMismatch { func: Dot, .. }));
 }

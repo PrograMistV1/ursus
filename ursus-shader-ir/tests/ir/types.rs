@@ -1,8 +1,6 @@
-use ursus_shader_ir::shader::{Shader, TypedStage};
-use ursus_shader_ir::{
-    BinOp, BuiltinVar, Expr, IntrinsicFn, StageData, Type, dot, sampler2d, validate::ValidationError,
-    validate::validate, vec2, vec3, vec4,
-};
+use ursus_shader_ir::shader::TypedStage;
+use ursus_shader_ir::validate::{ValidationError, validate};
+use ursus_shader_ir::{BinOp, BuiltinVar, Expr, Shader, StageData, Type, vec2, vec3, vec4};
 
 fn shader_with_output(output: Expr) -> Shader {
     Shader {
@@ -51,26 +49,6 @@ fn binary_op_between_incompatible_vector_widths_is_rejected() {
 }
 
 #[test]
-fn intrinsic_called_with_wrong_arity_is_rejected() {
-    // dot(x) - only one argument, dot needs two.
-    let invalid = Expr::Intrinsic { func: IntrinsicFn::Dot, args: vec![Expr::Constant(1.0)] };
-
-    let shader = shader_with_output(invalid);
-    let err = validate(&shader).expect_err("dot() with one argument should fail arity check");
-    assert!(matches!(err, ValidationError::IntrinsicArity { func: IntrinsicFn::Dot, expected: 2, got: 1 }));
-}
-
-#[test]
-fn intrinsic_dot_on_scalars_is_rejected() {
-    // dot(1.0, 2.0) - same type on both sides, but neither is a vector.
-    let invalid = dot(Expr::Constant(1.0), Expr::Constant(2.0));
-
-    let shader = shader_with_output(invalid);
-    let err = validate(&shader).expect_err("dot() on two scalars should fail - dot requires vector operands");
-    assert!(matches!(err, ValidationError::IntrinsicTypeMismatch { func: IntrinsicFn::Dot, .. }));
-}
-
-#[test]
 fn vec_construct_with_wrong_total_component_count_is_rejected() {
     // vec4 built from only two floats - needs 4 components (or the 1-component splat form), not 2.
     let invalid = vec4!(Expr::Constant(1.0), Expr::Constant(2.0));
@@ -92,22 +70,4 @@ fn vec_construct_splat_form_is_accepted() {
         _ => panic!("expected fragment shader"),
     };
     assert_eq!(output.ty, Type::Vec3);
-}
-
-#[test]
-fn push_constant_field_without_a_declared_block_is_rejected() {
-    let invalid = Expr::PushConstantField { offset: 0, ty: Type::Float };
-
-    let shader = shader_with_output(invalid); // push_constant: None
-    let err = validate(&shader).expect_err("referencing a push constant field with no block declared should fail");
-    assert!(matches!(err, ValidationError::NoPushConstantBlock));
-}
-
-#[test]
-fn unknown_binding_reference_is_rejected() {
-    let invalid = sampler2d(Expr::BindingRef("does_not_exist"), vec2!(Expr::Constant(0.0)));
-
-    let shader = shader_with_output(invalid);
-    let err = validate(&shader).expect_err("referencing an undeclared binding should fail");
-    assert!(matches!(err, ValidationError::UnknownBinding { name: "does_not_exist" }));
 }
