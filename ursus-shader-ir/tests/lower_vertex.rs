@@ -205,6 +205,39 @@ fn vertex_shader_with_valid_interface_is_accepted() {
     validate(&shader).expect("vertex shader with valid interface should type-check");
 }
 
+#[test]
+fn vertex_varying_with_matching_type_is_accepted() {
+    let mut shader = vertex_shader(vec4!(Expr::Constant(1.0)), vec![("color", vec4!(Expr::Constant(1.0)))]);
+    shader.outputs.push(InterfaceVar { name: "color", ty: Type::Vec4, location: 0 });
+    validate(&shader).expect("vertex shader with matching varying type should type-check");
+}
+
+#[test]
+fn vertex_varying_with_undeclared_output_is_rejected() {
+    let shader = vertex_shader(vec4!(Expr::Constant(1.0)), vec![("color", vec4!(Expr::Constant(1.0)))]);
+    let err = validate(&shader).expect_err("vertex shader with undeclared varying output should fail type-check");
+    assert!(matches!(err, ValidationError::UnknownOutput { name: "color" }), "got {err:?}");
+}
+
+#[test]
+fn vertex_varying_with_mismatched_type_is_rejected() {
+    let mut shader = vertex_shader(vec4!(Expr::Constant(1.0)), vec![("color", vec3!(Expr::Constant(1.0)))]);
+    shader.outputs.push(InterfaceVar { name: "color", ty: Type::Vec4, location: 0 });
+    let err = validate(&shader).expect_err("vertex shader with mismatched varying type should fail type-check");
+    assert!(
+        matches!(err, ValidationError::OutputTypeMismatch { expected: Type::Vec4, got: Type::Vec3 }),
+        "got {err:?}"
+    );
+}
+
+#[test]
+fn vertex_varying_inner_error_is_propagated() {
+    let mut shader = vertex_shader(vec4!(Expr::Constant(1.0)), vec![("color", Expr::BindingRef("does_not_exist"))]);
+    shader.outputs.push(InterfaceVar { name: "color", ty: Type::Vec4, location: 0 });
+    let err = validate(&shader).expect_err("vertex shader with unknown BindingRef in varying should fail type-check");
+    assert!(matches!(err, ValidationError::UnknownBinding { .. }), "got {err:?}");
+}
+
 // ---------- lower ----------
 
 #[test]
