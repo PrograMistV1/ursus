@@ -1,22 +1,13 @@
+use crate::common::vertex_shader;
 use rspirv::binary::{Assemble, Disassemble};
+use rstest::rstest;
 use std::io::Write;
 use std::process::Command;
 use tempfile::Builder;
 use ursus_shader_ir::lower::lower;
-use ursus_shader_ir::shader::{InterfaceVar, Shader, StageData};
+use ursus_shader_ir::shader::{InterfaceVar, Shader};
 use ursus_shader_ir::validate::validate;
 use ursus_shader_ir::{BuiltinVar, Expr, PushConstantDesc, Type, vec4};
-
-/// Creates a vertex shader with the specified position expression. All other fields start empty and can be set after creation.
-fn vertex_shader(position: Expr, varyings: Vec<(&'static str, Expr)>) -> Shader {
-    Shader {
-        bindings: vec![],
-        inputs: vec![],
-        outputs: vec![],
-        push_constant: None,
-        stage: StageData::Vertex { position, varyings },
-    }
-}
 
 fn lower_vertex(shader: &Shader) -> rspirv::dr::Module {
     let typed_shader =
@@ -146,64 +137,21 @@ fn vertex_varying_vec4_passes_spirv_val() {
     assert_spirv_val_passes(&lower_vertex(&shader));
 }
 
-#[test]
-fn vertex_varying_int_is_decorated_flat() {
-    let mut shader = vertex_shader(vec4!(Expr::Constant(1.0)), vec![("some_int", Expr::InputRef("some_int"))]);
-    shader.inputs.push(InterfaceVar { name: "some_int", ty: Type::Int, location: 0 });
-    shader.outputs.push(InterfaceVar { name: "some_int", ty: Type::Int, location: 0 });
+#[rstest]
+#[case::int(Type::Int, true)]
+#[case::uint(Type::UInt, true)]
+#[case::uvec2(Type::UVec2, true)]
+#[case::float(Type::Float, false)]
+fn vertex_varying_flat_decoration_matches_type(#[case] ty: Type, #[case] expect_flat: bool) {
+    let mut shader = vertex_shader(vec4!(Expr::Constant(1.0)), vec![("some_varying", Expr::InputRef("some_varying"))]);
+    shader.inputs.push(InterfaceVar { name: "some_varying", ty, location: 0 });
+    shader.outputs.push(InterfaceVar { name: "some_varying", ty, location: 0 });
 
     let module = lower_vertex(&shader);
     let text = module.disassemble();
+    let has_flat = text.lines().any(|line| line.contains("OpDecorate") && line.contains("Flat"));
 
-    assert!(
-        text.lines().any(|line| line.contains("OpDecorate") && line.contains("Flat")),
-        "missing Flat decoration for int varying:\n{text}"
-    );
-}
-
-#[test]
-fn vertex_varying_uint_is_decorated_flat() {
-    let mut shader = vertex_shader(vec4!(Expr::Constant(1.0)), vec![("some_uint", Expr::InputRef("some_uint"))]);
-    shader.inputs.push(InterfaceVar { name: "some_uint", ty: Type::UInt, location: 0 });
-    shader.outputs.push(InterfaceVar { name: "some_uint", ty: Type::UInt, location: 0 });
-
-    let module = lower_vertex(&shader);
-    let text = module.disassemble();
-
-    assert!(
-        text.lines().any(|line| line.contains("OpDecorate") && line.contains("Flat")),
-        "missing Flat decoration for uint varying:\n{text}"
-    );
-}
-
-#[test]
-fn vertex_varying_uvec2_is_decorated_flat() {
-    let mut shader = vertex_shader(vec4!(Expr::Constant(1.0)), vec![("some_uvec2", Expr::InputRef("some_uvec2"))]);
-    shader.inputs.push(InterfaceVar { name: "some_uvec2", ty: Type::UVec2, location: 0 });
-    shader.outputs.push(InterfaceVar { name: "some_uvec2", ty: Type::UVec2, location: 0 });
-
-    let module = lower_vertex(&shader);
-    let text = module.disassemble();
-
-    assert!(
-        text.lines().any(|line| line.contains("OpDecorate") && line.contains("Flat")),
-        "missing Flat decoration for uvec2 varying:\n{text}"
-    );
-}
-
-#[test]
-fn vertex_varying_float_is_not_decorated_flat() {
-    let mut shader = vertex_shader(vec4!(Expr::Constant(1.0)), vec![("some_float", Expr::InputRef("some_float"))]);
-    shader.inputs.push(InterfaceVar { name: "some_float", ty: Type::Float, location: 0 });
-    shader.outputs.push(InterfaceVar { name: "some_float", ty: Type::Float, location: 0 });
-
-    let module = lower_vertex(&shader);
-    let text = module.disassemble();
-
-    assert!(
-        !text.lines().any(|line| line.contains("OpDecorate") && line.contains("Flat")),
-        "unexpected Flat decoration for float varying:\n{text}"
-    );
+    assert_eq!(has_flat, expect_flat, "Flat decoration mismatch for {ty:?} varying:\n{text}");
 }
 
 #[test]

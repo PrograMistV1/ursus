@@ -1,18 +1,9 @@
+use crate::common::vertex_shader;
+use rstest::rstest;
 use ursus_shader_ir::shader::InterfaceVar;
 use ursus_shader_ir::shader::TypedStage::Vertex;
 use ursus_shader_ir::validate::{ValidationError, validate};
-use ursus_shader_ir::{Expr, Shader, StageData, Type, vec3, vec4};
-
-/// Creates a vertex shader with the specified position expression. All other fields start empty and can be set after creation.
-fn vertex_shader(position: Expr, varyings: Vec<(&'static str, Expr)>) -> Shader {
-    Shader {
-        bindings: vec![],
-        inputs: vec![],
-        outputs: vec![],
-        push_constant: None,
-        stage: StageData::Vertex { position, varyings },
-    }
-}
+use ursus_shader_ir::{Expr, Type, vec3, vec4};
 
 #[test]
 fn vertex_position_vec4_is_accepted() {
@@ -26,11 +17,13 @@ fn vertex_position_vec4_is_accepted() {
     assert_eq!(position.ty, Type::Vec4, "vertex position must be Vec4");
 }
 
-#[test]
-fn vertex_position_vec3_is_rejected() {
-    let shader = vertex_shader(vec3!(Expr::Constant(1.0)), vec![]);
-    let err = validate(&shader).expect_err("vertex shader with Vec3 position should fail type-check");
-    assert!(matches!(err, ValidationError::OutputTypeMismatch { expected: Type::Vec4, got: Type::Vec3 }));
+#[rstest]
+#[case::vec3(vec3!(Expr::Constant(1.0)), Type::Vec3)]
+#[case::float(Expr::Constant(1.0), Type::Float)]
+fn vertex_position_must_be_vec4(#[case] position: Expr, #[case] got: Type) {
+    let shader = vertex_shader(position, vec![]);
+    let err = validate(&shader).expect_err("vertex shader with non-Vec4 position should fail type-check");
+    assert_eq!(err, ValidationError::OutputTypeMismatch { expected: Type::Vec4, got });
 }
 
 #[test]

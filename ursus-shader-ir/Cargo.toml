@@ -8,3 +8,4 @@ rspirv = "0.13.0"
 
 [dev-dependencies]
 tempfile = "3"
+rstest = "0.29.1"
